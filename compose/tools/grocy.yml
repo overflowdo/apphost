@@ -9,7 +9,7 @@ services:
   # ReverseProxyAuthMiddleware), es gibt KEINEN zweiten Grocy-Login mehr. Der
   # Authelia-Login (custom Passwort) ist die einzige Anmeldung.
   grocy:
-    image: lscr.io/linuxserver/grocy:4.6.0@sha256:e05cef69d982b8a478abfb5761694ea9fa948449794a5d42a3b830564a513001
+    image: lscr.io/linuxserver/grocy:4.7.1@sha256:51e27435a92331529979c9eedd0527a781ee0adec92df462d2b856a49c383c3d
     container_name: grocy
     restart: unless-stopped
     runtime: runc
