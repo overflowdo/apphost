@@ -3,7 +3,7 @@ volumes:
   opencloud_config: {name: apphost_opencloud_config}
 services:
   opencloud:
-    image: opencloudeu/opencloud-rolling:7.4.0@sha256:e9df43040866c3587daae47af68bc3c412026bc99614686bf6869bdc72c52526
+    image: opencloudeu/opencloud-rolling:9.2.0@sha256:99698aea6bd88cf28004c773941cf69e2d24da136a3a45f9819b90b60506d14d
     container_name: opencloud
     restart: unless-stopped
     runtime: runc
@@ -65,7 +65,7 @@ services:
       - "traefik.http.services.opencloud.loadbalancer.server.port=9200"
       - "traefik.http.routers.opencloud.middlewares=opencloud-chain@file"
   collaboration:
-    image: opencloudeu/opencloud-rolling:7.4.0@sha256:e9df43040866c3587daae47af68bc3c412026bc99614686bf6869bdc72c52526
+    image: opencloudeu/opencloud-rolling:9.2.0@sha256:99698aea6bd88cf28004c773941cf69e2d24da136a3a45f9819b90b60506d14d
     container_name: collaboration
     # War der einzige Container im Stack mit restart: always statt
     # unless-stopped (ein von Hand gestoppter Dienst kam beim nächsten
