@@ -272,6 +272,7 @@
     gnupg
     age
     openssl
+    qrencode        # TOTP-QR-Code im Terminal (Alias secrets)
 
     # Netzwerk
     iptables
@@ -320,10 +321,6 @@
 
     # Alle Passwörter/Tokens (aus .env + secrets/) an einem Ort anzeigen
     secrets = "cd /opt/monorepo && bash scripts/show-secrets.sh";
-
-    # TOTP für Authelia direkt einrichten und QR-Code im Terminal zeigen –
-    # ohne Einmalcode per Mail. Argumente: [nutzer] [--force]
-    totp = "cd /opt/monorepo && bash scripts/authelia-totp.sh";
 
     # Datenbank-Dumps von Hand ziehen (läuft sonst täglich 02:30 per Timer).
     # Der Proxmox-Snapshot allein ist nur crash-, nicht anwendungskonsistent.

@@ -536,11 +536,11 @@ Beim **ersten** Aufruf einer dieser Adressen verlangt Authelia deshalb einen zwe
 **1. TOTP direkt im Terminal (am schnellsten, ohne Mail):**
 
 ```bash
-totp                 # für AUTHELIA_ADMIN_USER; anderer Nutzer: totp <name>
-totp admin --force   # vorhandenes TOTP ersetzen (z. B. neues Handy)
+secrets              # zeigt den TOTP-QR-Code für AUTHELIA_ADMIN_USER (legt ihn beim ersten Mal an)
+secrets --totp-neu   # vorhandenes TOTP ersetzen (z. B. neues Handy)
 ```
 
-Das legt das TOTP-Gerät direkt in Authelias Datenbank an und zeigt den QR-Code im Terminal, dazu das Geheimnis zur manuellen Eingabe. QR-Code mit der Authenticator-App scannen – fertig. Die Ausgabe enthält das Geheimnis im Klartext, also danach `clear`.
+`secrets` legt das TOTP-Gerät beim ersten Aufruf direkt in Authelias Datenbank an und zeigt danach bei jedem Aufruf denselben QR-Code im Terminal, dazu das Geheimnis zur manuellen Eingabe. QR-Code mit der Authenticator-App scannen – fertig. Die Ausgabe enthält das Geheimnis im Klartext, also danach `clear`. `qrencode` ist dafür in der NixOS-Konfiguration installiert.
 
 **2. Im Portal mit Einmalcode per Mail:** Dafür in der `.env` den Mailversand eintragen, z. B.
 
@@ -552,13 +552,12 @@ AUTHELIA_SMTP_PASSWORD='…'
 
 und danach `regen-secrets` sowie `docker compose up -d --force-recreate authelia`. Die Adresse braucht das Schema (`submissions://` bzw. `submission://`), sonst nimmt Authelia Port 25. Der Code geht an die `email` des Nutzers (beim Admin `AUTHELIA_ADMIN_EMAIL`). Kommt nichts an: `docker logs authelia 2>&1 | grep -i -E 'smtp|notif'`. Authelia startet auch bei falschen SMTP-Daten, damit der Login vor den übrigen Diensten nicht ausfällt.
 
-**3. Im Portal ohne Mail:** Ist kein SMTP eingetragen, schreibt Authelia die Nachricht in eine Datei im Container. `secrets` zeigt den Einmalcode daraus an:
+**3. Im Portal ohne Mail (z. B. für Passkeys):** Ist kein SMTP eingetragen, schreibt Authelia die Nachricht in eine Datei im Container. `secrets` zeigt den Einmalcode daraus an:
 
 ```
 ▶ Authelia – Zweiter Faktor (TOTP/WebAuthn)
-  Letzte Anforderung       Confirm your identity  2026-12-20 12:00:00
-  Einmalcode               ABCD1234
-  -> im Browser in das Feld 'One-Time Code' eingeben. …
+  Einmalcode (Portal)      ABCD1234   (angefordert 2026-12-20 12:00:00)
+  -> nur für 'Register device' im Portal (z. B. Passkey). Kurzlebig, einmalig.
 ```
 
 Reihenfolge: geschützte Adresse aufrufen, im Portal **Register device** klicken, `secrets` ausführen und den Code eingeben. Danach den QR-Code im Browser scannen. Den Link in der Nachricht **nicht** öffnen – der widerruft den Code.
@@ -635,8 +634,7 @@ Für häufige Verwaltungsaufgaben sind Shell-Aliase definiert, die nach dem Logi
 | `down`          | Alle Container stoppen                                              |
 | `logs`          | Log-Stream aller Container (`docker compose logs -f`)               |
 | `status`        | Docker-Daemon-Status und laufende Container (`docker ps`)           |
-| `secrets`       | Alle Passwörter/Tokens (aus `.env` + `secrets/`) an einem Ort anzeigen – inklusive des Authelia-Einmalcodes für die 2FA-Registrierung |
-| `totp`          | Authelia-TOTP direkt einrichten und den QR-Code im Terminal anzeigen (`totp [nutzer] [--force]`) |
+| `secrets`       | Alle Passwörter/Tokens (aus `.env` + `secrets/`) an einem Ort anzeigen – inklusive Authelia-TOTP-QR-Code (`secrets --totp-neu` erzeugt ihn neu) |
 | `regen-secrets` | Alle Secrets neu generieren (nach Passwortänderungen in der `.env`) |
 | `ca`            | Lokales CA-Zertifikat ausgeben (zum Import in Browser/Handy)         |
 | `backup-db`     | Anwendungskonsistente Datenbank-Dumps nach `/var/backups/apphost` ziehen (läuft sonst täglich 02:30) |

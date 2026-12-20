@@ -64,8 +64,8 @@ storage:
 # verschickt per Mail. Sonst landet die Nachricht wie bisher in
 # /data/notification.txt; der Alias `secrets` zeigt den Code daraus an.
 # Beides gleichzeitig lehnt Authelia ab, deshalb die Weiche.
-# Ohne Mail geht es auch: der Alias `totp` legt TOTP direkt an und zeigt
-# den QR-Code im Terminal (scripts/authelia-totp.sh).
+# Ohne Mail geht es auch: der Alias `secrets` legt TOTP direkt an und zeigt
+# den QR-Code im Terminal (scripts/show-secrets.sh).
 notifier:
   # Ohne diesen Schalter beendet sich Authelia beim Start, wenn der
   # Mailserver nicht erreichbar ist oder die Anmeldung scheitert – und mit
@@ -104,7 +104,7 @@ access_control:
     # WICHTIG beim ersten Login: Authelia verlangt die Registrierung eines
     # Geräts. Den Einmalcode dafür schickt Authelia per Mail, wenn SMTP
     # eingerichtet ist (siehe notifier oben), sonst zeigt ihn `secrets` an.
-    # Ganz ohne Code: `totp` richtet TOTP direkt ein und zeigt den QR-Code.
+    # Ganz ohne Code: `secrets` richtet TOTP direkt ein und zeigt den QR-Code.
     # Bichon ist ein Mail-Archiv: dahinter liegt die gesamte Korrespondenz im
     # Volltext – auch die "Passwort zurücksetzen"-Mails aller anderen Dienste.
     # Damit ist es mindestens so schutzbedürftig wie das Traefik-Dashboard,
