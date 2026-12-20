@@ -129,7 +129,7 @@ services:
       - "sablier.group=immich"
       - "traefik.enable=false"
   immich-redis:
-    image: docker.io/valkey/valkey:8-alpine@sha256:081c2f5cb575efc901aa80ff9cdbd1ec6a301682fd35e1ebb4b0990a4a4a8507
+    image: docker.io/valkey/valkey:8-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f
     container_name: immich-redis
     restart: unless-stopped
     runtime: runc
