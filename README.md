@@ -36,6 +36,6 @@ Die vollständige Installations‑ und Betriebsanleitung liegt in **[Installatio
    (`docker compose up -d` würde alles gleichzeitig hochfahren; beim Erststart
    überlastet das den Host).
 
-Immich, Paperless, Jellyfin und Grafana schlafen, solange sie niemand benutzt, und werden beim ersten Aufruf über Traefik automatisch gestartet (Sablier) – siehe [Kapitel 16](Installationsanleitung.md#16-schlafende-dienste-sablier).
+Immich, Paperless, Jellyfin, Grafana und Collabora schlafen, solange sie niemand benutzt, und werden beim ersten Aufruf über Traefik automatisch gestartet (Sablier) – siehe [Kapitel 16](Installationsanleitung.md#16-schlafende-dienste-sablier).
 
 Details, inklusive Betrieb und Wartung (Updates, Backups, AIDE, Renovate), siehe [Installationsanleitung.md](Installationsanleitung.md).

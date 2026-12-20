@@ -10,7 +10,8 @@ cat <<'EOF'
     up             Stack GESTAFFELT starten: erzeugt fehlende Secrets und fährt
                    die USB-/RAM-schweren Dienste nacheinander hoch. Immich,
                    Paperless, Jellyfin und Grafana werden nur angelegt – sie
-                   schlafen, bis sie jemand aufruft (Sablier)
+                   schlafen, bis sie jemand aufruft (Sablier). Collabora wird
+                   gestartet und schläft nach 30 min ein
     up-all         Alle Container auf einmal (docker compose up -d) – Notnagel
     down           Alle Container stoppen
     logs           Live-Logs aller Container

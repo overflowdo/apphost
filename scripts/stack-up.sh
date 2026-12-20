@@ -114,7 +114,10 @@ bash scripts/ensure-secrets.sh
 phase "Phase 1  – Reverse Proxy + SSO + Sablier" traefik authelia sablier
 phase "Phase 2  – leichte Dienste (SSD)"      homepage ntfy bichon vaultwarden openspeedtest bento-pdf ca-download radicale grocy backup-trigger
 phase "Phase 3  – Monitoring"                 prometheus loki alertmanager node-exporter cadvisor alloy
-phase "Phase 4  – OpenCloud + Collabora"      collabora opencloud
+# collabora schläft (Sablier), wird hier aber bewusst GESTARTET: nur so kann
+# collabora-discovery einmal eine echte Discovery-Antwort speichern, ohne die
+# OpenCloud den Editor nicht anbietet. Danach schläft es nach 30 min ein.
+phase "Phase 4  – OpenCloud + Collabora"      collabora-discovery collabora opencloud
 phase "Phase 4b – OpenCloud: Collaboration"   collaboration
 phase "Phase 5  – Redis-Exporter"             immich-redis-exporter paperless-redis-exporter
 schlafend "Schlafende Dienste – nur anlegen, Sablier weckt bei Bedarf" immich-postgres immich-redis immich-server immich-machine-learning paperless-redis paperless jellyfin grafana
