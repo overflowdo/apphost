@@ -183,24 +183,41 @@ jobs:
           python3 - <<'PYEOF'
           import re, yaml
           rendered = yaml.safe_load(open("/tmp/rendered.yml"))
-          # Alles ausser den Einmal-Containern (restart: "no").
-          erwartet = {
-              svc.get("container_name", name)
-              for name, svc in rendered["services"].items()
-              if svc.get("restart") not in (None, "no")
-          }
+          def labels(svc):
+              l = svc.get("labels") or {}
+              if isinstance(l, list):
+                  l = dict(x.split("=", 1) if "=" in x else (x, "") for x in l)
+              return l
+          # Alles ausser den Einmal-Containern (restart: "no") und den
+          # Containern, die Sablier absichtlich schlafen legt
+          # (sablier.enable=true) – die waeren im Normalbetrieb "absent".
+          dauerhaft, schlafend = set(), set()
+          for name, svc in rendered["services"].items():
+              if svc.get("restart") in (None, "no"):
+                  continue
+              cname = svc.get("container_name", name)
+              if str(labels(svc).get("sablier.enable", "")).lower() == "true":
+                  schlafend.add(cname)
+              else:
+                  dauerhaft.add(cname)
           regeln = set(re.findall(
               r'absent\(container_last_seen\{name="([^"]+)"\}\)',
               open("config/prometheus/rules/alerts.yml").read()))
-          fehlend, ueberzaehlig = erwartet - regeln, regeln - erwartet
+          fehlend = dauerhaft - regeln
+          ueberzaehlig = regeln - dauerhaft - schlafend
+          fehlalarm = regeln & schlafend
           if fehlend:
               print("::error::Kein ContainerDown-Alert fuer:", ", ".join(sorted(fehlend)))
           if ueberzaehlig:
               print("::error::Alert fuer nicht (mehr) vorhandene Container:",
                     ", ".join(sorted(ueberzaehlig)))
-          if fehlend or ueberzaehlig:
+          if fehlalarm:
+              print("::error::ContainerDown-Alert fuer schlafenden Dienst (sablier.enable=true)"
+                    " - feuert, sobald er einschlaeft:", ", ".join(sorted(fehlalarm)))
+          if fehlend or ueberzaehlig or fehlalarm:
               raise SystemExit(1)
-          print(f"{len(regeln)} ContainerDown-Regeln, deckungsgleich mit dem Stack.")
+          print(f"{len(regeln)} ContainerDown-Regeln, deckungsgleich mit dem Stack "
+                f"({len(schlafend)} schlafende Dienste ausgenommen).")
           PYEOF
       - name: Startphasen gegen den Stack abgleichen
         # scripts/stack-up.sh (Alias `up`) startet Dienste namentlich in
@@ -218,7 +235,9 @@ jobs:
           rendered = yaml.safe_load(open("/tmp/rendered.yml"))["services"]
           dauerhaft = {n for n, s in rendered.items() if s.get("restart") not in (None, "no")}
           phasen = set()
-          for m in re.finditer(r'^phase\s+"[^"]*"\s+(.*)$',
+          # phase = starten, schlafend = nur anlegen (Sablier weckt). Beides
+          # zaehlt als "von up erreicht".
+          for m in re.finditer(r'^(?:phase|schlafend)\s+"[^"]*"\s+(.*)$',
                                open("scripts/stack-up.sh").read(), re.M):
               phasen |= set(m.group(1).split())
           # Was per depends_on mitkommt, muss nicht in einer Phase stehen
@@ -241,6 +260,54 @@ jobs:
           if nie or tippfehler:
               raise SystemExit(1)
           print(f"{len(dauerhaft)} dauerhafte Dienste, alle von `up` erreicht.")
+          PYEOF
+      - name: Sablier-Gruppen gegen Middlewares und Startskript abgleichen
+        # Ein schlafender Dienst braucht drei zusammenpassende Stellen:
+        # sablier.group am Container, eine Middleware sablier-<gruppe> in
+        # config/traefik/dynamic/sablier.yml, und am Router genau diese
+        # Middleware plus traefik.docker.allownonrunning=true. Fehlt eins,
+        # schlaeft der Dienst ein und wacht nie wieder auf (Traefik: 404).
+        # Ausserdem darf `up` ihn nur anlegen (schlafend), nicht starten.
+        run: |
+          set -euo pipefail
+          docker compose config > /tmp/rendered.yml
+          python3 - <<'PYEOF'
+          import re, yaml
+          rendered = yaml.safe_load(open("/tmp/rendered.yml"))["services"]
+          mws = yaml.safe_load(open("config/traefik/dynamic/sablier.yml"))["http"]["middlewares"]
+          mw_gruppen = {v["plugin"]["sablier"]["group"]: k for k, v in mws.items()}
+          up = open("scripts/stack-up.sh").read()
+          gestartet, angelegt = set(), set()
+          for m in re.finditer(r'^(phase|schlafend)\s+"[^"]*"\s+(.*)$', up, re.M):
+              (gestartet if m.group(1) == "phase" else angelegt).update(m.group(2).split())
+          fehler = []
+          gruppen = set()
+          for name, svc in rendered.items():
+              l = svc.get("labels") or {}
+              if isinstance(l, list):
+                  l = dict(x.split("=", 1) if "=" in x else (x, "") for x in l)
+              if str(l.get("sablier.enable", "")).lower() != "true":
+                  continue
+              g = l.get("sablier.group", "default")
+              gruppen.add(g)
+              if name in gestartet:
+                  fehler.append(f"{name}: steht in einer phase von stack-up.sh, gehoert zu 'schlafend'")
+              if str(l.get("traefik.enable", "")).lower() != "true":
+                  continue
+              if g not in mw_gruppen:
+                  fehler.append(f"{name}: keine Middleware fuer Gruppe '{g}' in dynamic/sablier.yml")
+              if str(l.get("traefik.docker.allownonrunning", "")).lower() != "true":
+                  fehler.append(f"{name}: traefik.docker.allownonrunning=true fehlt")
+              routers = [v for k, v in l.items() if re.fullmatch(r"traefik\.http\.routers\.[^.]+\.middlewares", k)]
+              if g in mw_gruppen and not any(f"{mw_gruppen[g]}@file" in r for r in routers):
+                  fehler.append(f"{name}: kein Router mit Middleware {mw_gruppen[g]}@file")
+          for g in set(mw_gruppen) - gruppen:
+              fehler.append(f"Middleware {mw_gruppen[g]}: kein Container in Gruppe '{g}'")
+          for f in fehler:
+              print("::error::" + f)
+          if fehler:
+              raise SystemExit(1)
+          print(f"{len(gruppen)} Sablier-Gruppen, Labels/Middlewares/Startskript stimmen ueberein.")
           PYEOF
       - name: alloy fmt (Syntaxprüfung)
         # Bewusst OHNE --test: das schlägt auch bei reinen Formatierungs-

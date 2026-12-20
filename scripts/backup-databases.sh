@@ -45,13 +45,42 @@ chmod 0700 "$BACKUP_DIR"
 fail=0
 note() { echo "  $*"; }
 
+# --- Schlafende Container kurz wecken ---------------------------------------
+# immich-postgres schläft (Sablier, compose/infrastructure/sablier.yml), wenn
+# Immich eine Weile nicht benutzt wurde – nachts also fast immer. Vorher hätte
+# das Skript den Dump dann mit "läuft nicht – übersprungen" ausgelassen, und
+# zwar Nacht für Nacht, ohne Fehlercode.
+#
+# Deshalb: existiert der Container, läuft aber nicht, wird er hier gestartet
+# und bis "healthy" abgewartet. Wieder schlafen legen muss ihn niemand: Sablier
+# gibt jedem von außen gestarteten Container eine Sitzung
+# (--provider.auto-warm-externally-started) und stoppt ihn nach deren Ablauf.
+# Ein Stop hier wäre sogar falsch – hat in der Zwischenzeit jemand Immich
+# aufgerufen, hinge immich-server dann ohne Datenbank da.
+wake_container() {
+    local name="$1" state health i
+    state="$(docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null || echo missing)"
+    [[ "$state" == missing ]] && return 1
+    if [[ "$state" != running ]]; then
+        note "$name schläft – wird für den Dump gestartet"
+        docker start "$name" >/dev/null || return 1
+    fi
+    for i in $(seq 1 60); do
+        health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$name" 2>/dev/null || echo none)"
+        [[ "$health" == healthy || "$health" == none ]] && return 0
+        sleep 3
+    done
+    echo "  ! $name wurde nach $((i * 3))s nicht healthy" >&2
+    return 1
+}
+
 # --- Postgres (Immich) ------------------------------------------------------
 # pg_dumpall statt pg_dump: so empfiehlt es Immich selbst für sein Image, weil
 # damit auch Rollen und Datenbank-übergreifende Objekte mitkommen (relevant für
 # die vectorchord-/pgvector-Extensions). Läuft im Container, nutzt die
 # Credentials aus dessen Umgebung – kein Passwort auf der Kommandozeile und
 # damit nichts in der Prozessliste des Hosts.
-if docker ps --format '{{.Names}}' | grep -qx immich-postgres; then
+if wake_container immich-postgres; then
     out="$BACKUP_DIR/immich-postgres_${STAMP}.sql.gz"
     if docker exec immich-postgres \
          sh -c 'pg_dumpall -U "$POSTGRES_USER" --clean --if-exists' \
@@ -62,8 +91,13 @@ if docker ps --format '{{.Names}}' | grep -qx immich-postgres; then
         rm -f "$out"
         fail=1
     fi
+elif docker inspect immich-postgres >/dev/null 2>&1; then
+    # Container da, aber nicht startbar/healthy: das ist ein Fehler, kein
+    # "nichts zu tun".
+    echo "  ! immich-postgres ließ sich nicht starten – kein Dump" >&2
+    fail=1
 else
-    note "immich-postgres läuft nicht – übersprungen"
+    note "immich-postgres existiert nicht – übersprungen"
 fi
 
 # --- SQLite -----------------------------------------------------------------

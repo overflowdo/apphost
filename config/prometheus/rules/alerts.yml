@@ -75,14 +75,32 @@ groups:
   # (loki = distroless, alloy = Ubuntu ohne HTTP-Client).
   - name: targets
     rules:
+      # Jobs schlafender Dienste (Sablier) sind ausgenommen – deren Target ist
+      # im Schlaf zwangsläufig nicht erreichbar. Siehe TargetDownWhileAwake.
       - alert: TargetDown
-        expr: up == 0
+        expr: up{job!~"immich|grafana"} == 0
         for: 3m
         labels:
           severity: critical
         annotations:
           summary: "Prometheus-Target nicht erreichbar: {{ $labels.job }} ({{ $labels.instance }})"
           description: "Der Scrape schlägt seit mindestens 3 Minuten fehl."
+      # Ein schlafender Dienst ist kein Fehler – ein WACHER, der nicht
+      # antwortet, schon. "Wach" heißt: cAdvisor meldet den Container
+      # (container_last_seen gibt es nur für laufende Container). Nach dem
+      # Einschlafen verschwinden beide Bedingungen binnen eines Scrapes;
+      # for: 5m deckt das Hochfahren (Immich: Migrationen, Postgres) mit ab.
+      - alert: TargetDownWhileAwake
+        expr: |
+          (up{job="immich"} == 0 and on() count(container_last_seen{name="immich-server"}) > 0)
+          or
+          (up{job="grafana"} == 0 and on() count(container_last_seen{name="grafana"}) > 0)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Dienst läuft, antwortet aber nicht: {{ $labels.job }} ({{ $labels.instance }})"
+          description: "Der Container ist wach (nicht von Sablier schlafen gelegt), der Scrape schlägt aber seit 5 Minuten fehl."
   # Container-Alarme
   - name: containers
     rules:
@@ -122,6 +140,13 @@ groups:
       # gleicht sie gegen `docker compose config` ab (Job "configs"), damit sie
       # nicht auseinanderläuft. traefik-init fehlt bewusst: restart "no",
       # der Container beendet sich nach getaner Arbeit.
+      #
+      # Ebenfalls bewusst ohne Regel: alles mit dem Label sablier.enable=true
+      # (Immich samt DB/ML/Valkey, Paperless samt Valkey, Jellyfin, Grafana).
+      # Diese Container legt Sablier nach Inaktivität absichtlich schlafen –
+      # ein absent() wäre dann im Normalbetrieb rot. Die CI nimmt sie aus dem
+      # Abgleich heraus und schlägt an, falls doch eine Regel für sie auftaucht.
+      # Ob sie im WACHEN Zustand funktionieren, prüft TargetDownWhileAwake.
       - alert: ContainerDown_alertmanager
         expr: absent(container_last_seen{name="alertmanager"})
         for: 3m
@@ -202,14 +227,6 @@ groups:
           container: "collaboration"
         annotations:
           summary: "Container läuft nicht: collaboration"
-      - alert: ContainerDown_grafana
-        expr: absent(container_last_seen{name="grafana"})
-        for: 3m
-        labels:
-          severity: critical
-          container: "grafana"
-        annotations:
-          summary: "Container läuft nicht: grafana"
       - alert: ContainerDown_grocy
         expr: absent(container_last_seen{name="grocy"})
         for: 3m
@@ -226,30 +243,6 @@ groups:
           container: "homepage"
         annotations:
           summary: "Container läuft nicht: homepage"
-      - alert: ContainerDown_immich_ml
-        expr: absent(container_last_seen{name="immich-ml"})
-        for: 3m
-        labels:
-          severity: critical
-          container: "immich-ml"
-        annotations:
-          summary: "Container läuft nicht: immich-ml"
-      - alert: ContainerDown_immich_postgres
-        expr: absent(container_last_seen{name="immich-postgres"})
-        for: 3m
-        labels:
-          severity: critical
-          container: "immich-postgres"
-        annotations:
-          summary: "Container läuft nicht: immich-postgres"
-      - alert: ContainerDown_immich_redis
-        expr: absent(container_last_seen{name="immich-redis"})
-        for: 3m
-        labels:
-          severity: critical
-          container: "immich-redis"
-        annotations:
-          summary: "Container läuft nicht: immich-redis"
       - alert: ContainerDown_immich_redis_exporter
         expr: absent(container_last_seen{name="immich-redis-exporter"})
         for: 3m
@@ -258,22 +251,6 @@ groups:
           container: "immich-redis-exporter"
         annotations:
           summary: "Container läuft nicht: immich-redis-exporter"
-      - alert: ContainerDown_immich_server
-        expr: absent(container_last_seen{name="immich-server"})
-        for: 3m
-        labels:
-          severity: critical
-          container: "immich-server"
-        annotations:
-          summary: "Container läuft nicht: immich-server"
-      - alert: ContainerDown_jellyfin
-        expr: absent(container_last_seen{name="jellyfin"})
-        for: 3m
-        labels:
-          severity: critical
-          container: "jellyfin"
-        annotations:
-          summary: "Container läuft nicht: jellyfin"
       - alert: ContainerDown_loki
         expr: absent(container_last_seen{name="loki"})
         for: 3m
@@ -314,22 +291,6 @@ groups:
           container: "openspeedtest"
         annotations:
           summary: "Container läuft nicht: openspeedtest"
-      - alert: ContainerDown_paperless
-        expr: absent(container_last_seen{name="paperless"})
-        for: 3m
-        labels:
-          severity: critical
-          container: "paperless"
-        annotations:
-          summary: "Container läuft nicht: paperless"
-      - alert: ContainerDown_paperless_redis
-        expr: absent(container_last_seen{name="paperless-redis"})
-        for: 3m
-        labels:
-          severity: critical
-          container: "paperless-redis"
-        annotations:
-          summary: "Container läuft nicht: paperless-redis"
       - alert: ContainerDown_paperless_redis_exporter
         expr: absent(container_last_seen{name="paperless-redis-exporter"})
         for: 3m
@@ -354,6 +315,22 @@ groups:
           container: "radicale"
         annotations:
           summary: "Container läuft nicht: radicale"
+      - alert: ContainerDown_sablier
+        expr: absent(container_last_seen{name="sablier"})
+        for: 3m
+        labels:
+          severity: critical
+          container: "sablier"
+        annotations:
+          summary: "Container läuft nicht: sablier"
+      - alert: ContainerDown_sablier_socket_proxy
+        expr: absent(container_last_seen{name="sablier-socket-proxy"})
+        for: 3m
+        labels:
+          severity: critical
+          container: "sablier-socket-proxy"
+        annotations:
+          summary: "Container läuft nicht: sablier-socket-proxy"
       - alert: ContainerDown_socket_proxy
         expr: absent(container_last_seen{name="socket-proxy"})
         for: 3m

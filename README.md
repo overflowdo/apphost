@@ -19,7 +19,7 @@ Die vollständige Installations‑ und Betriebsanleitung liegt in **[Installatio
 
 | Kategorie        | Dienste                                                                 |
 | ---------------- | ---------------------------------------------------------------------- |
-| Infrastruktur    | Traefik (Reverse Proxy), Authelia (SSO/OIDC)                           |
+| Infrastruktur    | Traefik (Reverse Proxy), Authelia (SSO/OIDC), Sablier (schlafende Dienste) |
 | Cloud            | OpenCloud, Collabora Online                                            |
 | Medien           | Jellyfin, Immich                                                       |
 | Dokumente        | Paperless‑ngx, BentoPDF                                                |
@@ -35,5 +35,7 @@ Die vollständige Installations‑ und Betriebsanleitung liegt in **[Installatio
 4. Nach dem Neustart `up` – startet den kompletten Stack gestaffelt hinter Traefik
    (`docker compose up -d` würde alles gleichzeitig hochfahren; beim Erststart
    überlastet das den Host).
+
+Immich, Paperless, Jellyfin und Grafana schlafen, solange sie niemand benutzt, und werden beim ersten Aufruf über Traefik automatisch gestartet (Sablier) – siehe [Kapitel 16](Installationsanleitung.md#16-schlafende-dienste-sablier).
 
 Details, inklusive Betrieb und Wartung (Updates, Backups, AIDE, Renovate), siehe [Installationsanleitung.md](Installationsanleitung.md).

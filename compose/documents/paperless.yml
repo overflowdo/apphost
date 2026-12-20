@@ -78,11 +78,18 @@ services:
       retries: 5
       start_period: 60s
     labels:
+      # Schlafmodus (compose/infrastructure/sablier.yml): Sablier stoppt den
+      # Dienst nach Inaktivitaet, die Middleware sablier-paperless weckt ihn bei
+      # der naechsten Anfrage. allownonrunning: Traefik behaelt den Router,
+      # auch wenn der Container gerade gestoppt ist.
+      - "sablier.enable=true"
+      - "sablier.group=paperless"
+      - "traefik.docker.allownonrunning=true"
       - "traefik.enable=true"
       - "traefik.http.routers.paperless.rule=Host(`paperless.${DOMAIN}`)"
       - "traefik.http.routers.paperless.entrypoints=websecure"
       - "traefik.http.services.paperless.loadbalancer.server.port=8000"
-      - "traefik.http.routers.paperless.middlewares=strip-remote-user@file,default-chain@file"
+      - "traefik.http.routers.paperless.middlewares=strip-remote-user@file,default-chain@file,sablier-paperless@file"
   paperless-redis:
     image: valkey/valkey:8-alpine@sha256:081c2f5cb575efc901aa80ff9cdbd1ec6a301682fd35e1ebb4b0990a4a4a8507
     container_name: paperless-redis
@@ -104,4 +111,8 @@ services:
       timeout: 5s
       retries: 3
     labels:
+      # Schlaeft zusammen mit Paperless (gleiche Gruppe). Geweckt wird es
+      # ohnehin als depends_on von paperless.
+      - "sablier.enable=true"
+      - "sablier.group=paperless"
       - "traefik.enable=false"

@@ -33,12 +33,27 @@ networks:
   sso-header-network:
     name: sso-header-network
     driver: bridge
+  # Sablier (schlafende Dienste, compose/infrastructure/sablier.yml):
+  # sablier-network: nur Traefik und Sablier – Traefik fragt hier an, ob ein
+  #   Dienst wach ist bzw. geweckt werden soll.
+  # sablier-socket: nur Sablier und sein eigener Socket-Proxy. Der Proxy
+  #   erlaubt POST (Container starten/stoppen); wer ihn erreicht, hat faktisch
+  #   root auf dem Host. internal: kein Weg nach draussen, kein anderer Gast.
+  sablier-network:
+    name: sablier-network
+    driver: bridge
+    internal: true
+  sablier-socket:
+    name: sablier-socket
+    driver: bridge
+    internal: true
 
 include:
   # Infrastructure
   - compose/infrastructure/traefik.yml
   - compose/infrastructure/authelia.yml
   - compose/infrastructure/ca-download.yml
+  - compose/infrastructure/sablier.yml
   # Media
   - compose/media/jellyfin.yml
   - compose/media/immich.yml

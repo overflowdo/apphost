@@ -1,0 +1,84 @@
+# Sablier-Middlewares – eine je Schlaf-Gruppe.
+#
+# Gegenstück zu den Labels sablier.enable=true / sablier.group=<gruppe> an den
+# Diensten. Der Router eines schlafenden Dienstes hängt seine Middleware
+# HINTER die übrigen (Rate-Limit, Header, ggf. Authelia):
+#   traefik.http.routers.<name>.middlewares=default-chain@file,sablier-<gruppe>@file
+# So weckt eine Anfrage, die ohnehin abgewiesen wird (Rate-Limit, fehlende
+# Anmeldung bei Authelia), den Dienst gar nicht erst auf.
+#
+# Verhalten (Plugin v1.5.1, "Auto-Modus", weil dynamic UND blocking gesetzt):
+#   - Seitenaufruf im Browser -> Warteseite, die sich selbst neu lädt, sobald
+#     der Dienst bereit ist.
+#   - Alles andere (Apps auf dem Handy/TV, fetch/XHR einer offenen Seite,
+#     Bilder, WebSockets) -> die Anfrage wird festgehalten, bis der Dienst
+#     bereit ist, höchstens blocking.timeout lang. Danach 504, die Apps
+#     versuchen es von selbst erneut, der Start läuft im Hintergrund weiter.
+#
+# blocking.timeout 25s: der websecure-Entrypoint hat writeTimeout 30s
+# (traefik.template.yml). Länger festgehaltene Anfragen würde Traefik selbst
+# abbrechen, ohne dass der Client eine saubere Antwort bekommt.
+#
+# sessionDuration: so lange bleibt ein Dienst nach der LETZTEN Anfrage wach.
+# Jede Anfrage verlängert. Absichtlich KEIN keepAliveInterval: sonst hielte
+# ein vergessener, offener Browser-Tab (WebSocket) den Dienst ewig wach.
+http:
+  middlewares:
+    # Jellyfin – Clients melden während der Wiedergabe alle paar Sekunden den
+    # Fortschritt, ein laufender Film hält den Dienst also wach.
+    sablier-jellyfin:
+      plugin:
+        sablier:
+          sablierUrl: http://sablier:10000
+          group: jellyfin
+          sessionDuration: 30m
+          dialTimeout: 2s
+          dynamic:
+            displayName: Jellyfin wird gestartet
+            refreshFrequency: 3s
+          blocking:
+            timeout: 25s
+
+    # Immich – Gruppe umfasst Server, Machine Learning, Postgres und Valkey.
+    # Die Handy-App weckt den Dienst beim Hintergrund-Upload selbst auf.
+    sablier-immich:
+      plugin:
+        sablier:
+          sablierUrl: http://sablier:10000
+          group: immich
+          sessionDuration: 30m
+          dialTimeout: 2s
+          dynamic:
+            displayName: Immich wird gestartet
+            refreshFrequency: 3s
+          blocking:
+            timeout: 25s
+
+    # Paperless – Gruppe umfasst Paperless und sein Valkey.
+    sablier-paperless:
+      plugin:
+        sablier:
+          sablierUrl: http://sablier:10000
+          group: paperless
+          sessionDuration: 30m
+          dialTimeout: 2s
+          dynamic:
+            displayName: Paperless wird gestartet
+            refreshFrequency: 3s
+          blocking:
+            timeout: 25s
+
+    # Grafana – Single-Page-App; dank Auto-Modus bekommen ihre API-Aufrufe aus
+    # einem offenen Tab keine Warteseite, sondern warten auf den Start.
+    sablier-grafana:
+      plugin:
+        sablier:
+          sablierUrl: http://sablier:10000
+          group: grafana
+          sessionDuration: 15m
+          dialTimeout: 2s
+          dynamic:
+            displayName: Grafana wird gestartet
+            refreshFrequency: 3s
+          blocking:
+            timeout: 25s
