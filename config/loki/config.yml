@@ -40,8 +40,8 @@ compactor:
   retention_delete_worker_count: 150
   delete_request_store: filesystem
 limits_config:
-  # Retention – 90 Tage
-  retention_period: 2160h # 90 Tage
+  # Retention – 30 Tage (schont Platte und RAM der schwachen Hardware)
+  retention_period: 720h # 30 Tage
   # Rate-Limits
   ingestion_rate_mb: 16
   ingestion_burst_size_mb: 32
@@ -50,13 +50,13 @@ limits_config:
   max_streams_per_user: 10000
   max_line_size: 256KB
   # Reject Log-Lines die zu alt sind.
-  # An die Retention (90d) angeglichen: Alloy liest nach einem Neustart die
+  # An die Retention (30d) angeglichen: Alloy liest nach einem Neustart die
   # Container-Logs teils von vorne neu ein (loki.source.docker resümiert die
   # Position nicht zuverlässig). Bei 24h wurden diese legitimen Re-Reads als
   # "timestamp too old" abgelehnt -> Fehler-Spam in Alloy/Loki. Loki dedupliziert
   # identische Zeilen, daher bläht das Annehmen der Re-Reads den Storage nicht auf.
   reject_old_samples: true
-  reject_old_samples_max_age: 2160h # 90 Tage (= Retention)
+  reject_old_samples_max_age: 720h # 30 Tage (= Retention)
 # Caching
 query_range:
   results_cache:

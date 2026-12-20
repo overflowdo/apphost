@@ -934,7 +934,7 @@ Sablier muss Container starten und stoppen und hat dafür einen **eigenen** Sock
 - **Traefik zeigt einen Fehler 500 „Sablier is unreachable“:** `docker ps --filter name=sablier` – laufen `sablier` und `sablier-socket-proxy`? Sonst `up`.
 - **Fehler bei allen schlafenden Diensten direkt nach einem Traefik-Neustart:** Traefik lädt das Plugin beim Start von `plugins.traefik.io`. War die Seite nicht erreichbar, steht im Log `docker logs traefik | grep -i plugin` ein Fehler. Netz prüfen, dann `docker restart traefik`.
 - **Warteseite hängt:** `docker logs sablier --tail 50` und `docker logs <dienst>` – meist wird der Container nicht `healthy`. Nach fünf Minuten bricht Sablier den Start ab.
-- **Plugin-Version:** Sablier-Plugin `v1.5.1` (in `config/traefik/traefik.template.yml`) passt zu Traefik 3.7. Wird Traefik auf 3.8 gehoben, dort auf `v1.6.0` oder neuer ziehen – Renovate erkennt diese Zeile nicht.
+- **Plugin-Version:** Sablier-Plugin `v1.6.0` (in `config/traefik/traefik.template.yml`) passt zu Traefik 3.8. Bei künftigen Traefik-Sprüngen die Plugin-Version mitprüfen – Renovate erkennt diese Zeile nicht.
 
 ---
 
