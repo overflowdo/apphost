@@ -306,6 +306,8 @@
     # Docker-Stack – "up" startet GESTAFFELT (schwere USB-/RAM-Dienste
     # nacheinander, mit Health-Wait dazwischen), damit nicht alle gleichzeitig
     # auf die USB-Platte schreiben + RAM spiken. "up-all" = alles auf einmal.
+    # Schlafende Dienste (Sablier) legt "up" nur an; "up-all" startet sie mit,
+    # Sablier legt sie nach 30 Minuten ohne Anfrage wieder schlafen.
     up     = "cd /opt/monorepo && bash scripts/stack-up.sh";
     # ensure-secrets.sh auch hier: fehlt eine der acht per Bind-Mount
     # eingehängten Secret-Dateien, legt Docker an ihrer Stelle ein Verzeichnis

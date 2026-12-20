@@ -22,6 +22,7 @@
 13. [Container-Sicherheitsbericht](#13-container-sicherheitsbericht)
 14. [Automatische Container-Updates mit RenovateBot](#14-automatische-container-updates-mit-renovatebot)
 15. [Proxmox-Backups einrichten](#15-proxmox-backups-einrichten)
+16. [Schlafende Dienste (Sablier)](#16-schlafende-dienste-sablier)
 
 **Anhang**
 
@@ -618,7 +619,7 @@ Für häufige Verwaltungsaufgaben sind Shell-Aliase definiert, die nach dem Logi
 
 | Alias           | Beschreibung                                                        |
 | --------------- | ------------------------------------------------------------------- |
-| `up`            | Stack **gestaffelt** starten: erzeugt fehlende Secrets und fährt die USB-/RAM-schweren Dienste nacheinander hoch (`scripts/stack-up.sh`) |
+| `up`            | Stack **gestaffelt** starten: erzeugt fehlende Secrets und fährt die USB-/RAM-schweren Dienste nacheinander hoch (`scripts/stack-up.sh`). Schlafende Dienste (Immich, Paperless, Jellyfin, Grafana) werden nur angelegt, siehe [Kapitel 16](#16-schlafende-dienste-sablier) |
 | `up-all`        | Alle Container **auf einmal** starten – erzeugt vorher ebenfalls fehlende Secrets (`scripts/ensure-secrets.sh`), dann `docker compose up -d`. Notnagel |
 | `down`          | Alle Container stoppen                                              |
 | `logs`          | Log-Stream aller Container (`docker compose logs -f`)               |
@@ -828,6 +829,86 @@ _VM `apphost` → Backup → Backup now_
 
 > [!WARNING]
 > Ein Restore überschreibt die bestehende VM! Im Zweifel das Backup zunächst als neue VM mit anderer ID wiederherstellen. Es empfiehlt sich, eine Wiederherstellung gelegentlich zu testen, denn ein Backup ist nur dann etwas wert, wenn der Restore im Ernstfall auch funktioniert.
+
+## 16. Schlafende Dienste (Sablier)
+
+Die Hardware reicht nicht, um alle Dienste dauerhaft laufen zu lassen. Deshalb **schlafen** die großen, selten genutzten Dienste, solange sie niemand verwendet, und werden beim ersten Aufruf automatisch gestartet. Das übernimmt [Sablier](https://sablierapp.dev) zusammen mit einem Plugin im Reverse Proxy (Traefik).
+
+### Was schläft
+
+| Gruppe      | Container                                                     | wach nach letzter Anfrage | Speicherlimit (zusammen) |
+| ----------- | ------------------------------------------------------------- | ------------------------- | ------------------------ |
+| `immich`    | immich-server, immich-ml, immich-postgres, immich-redis       | 30 min                    | ca. 7,25 GB              |
+| `jellyfin`  | jellyfin                                                      | 30 min                    | 4 GB                     |
+| `paperless` | paperless, paperless-redis                                    | 30 min                    | ca. 2,1 GB               |
+| `grafana`   | grafana                                                       | 15 min                    | 512 MB                   |
+
+Alles andere läuft weiter wie bisher: Traefik, Authelia, Vaultwarden, ntfy, Radicale, Homepage, Monitoring, OpenCloud/Collabora, Backup-Trigger.
+
+> [!NOTE]
+> **Bewusst nicht schlafend: OpenCloud + Collabora.** Der Collaboration-Dienst meldet Collabora beim Start bei OpenCloud an und liest dessen Discovery direkt (nicht über Traefik). Schläft Collabora, bietet OpenCloud „Mit Collabora öffnen“ gar nicht erst an – es gäbe also keine Anfrage, die es weckt. Das ist ohne Teststellung nicht sauber lösbar. Ebenso wach bleiben Vaultwarden, ntfy und Radicale: deren Clients synchronisieren ständig im Hintergrund, sie kämen nie zum Schlafen und sind ohnehin klein.
+
+### Wie es abläuft
+
+1. **Einschlafen:** Gibt es für eine Gruppe die oben genannte Zeit keine Anfrage über Traefik, stoppt Sablier alle Container der Gruppe. Ihr RAM ist frei.
+2. **Aufwecken:** Ruft jemand z. B. `https://photos.<domain>` auf, fragt Traefik bei Sablier nach. Sablier startet die Gruppe (zuerst die `depends_on`-Abhängigkeiten, z. B. Postgres vor Immich) und wartet, bis die Container `healthy` sind.
+   - **Browser** sehen in der Zeit eine Warteseite, die sich selbst neu lädt.
+   - **Apps** (Immich-/Jellyfin-App, Paperless-Apps) und Anfragen aus einer schon offenen Seite werden bis zu 25 s festgehalten. Dauert der Start länger, bekommen sie einen 504 und versuchen es von selbst erneut – der Start läuft im Hintergrund weiter.
+3. **Wach bleiben:** Jede Anfrage verlängert die Zeit. Ein laufender Film hält Jellyfin wach, weil der Player alle paar Sekunden den Fortschritt meldet.
+
+Erst durch Authelia bzw. das Rate-Limit, dann Sablier: Anfragen, die ohnehin abgewiesen würden, wecken nichts auf.
+
+### Was sich im Betrieb ändert
+
+- **`up`** legt die schlafenden Dienste nur an (`docker compose create`), startet sie aber nicht. Der Stack fährt damit deutlich schneller und mit viel weniger RAM hoch. `up-all` startet sie mit – Sablier legt sie nach 30 Minuten ohne Anfrage wieder schlafen. Das gilt auch für jeden anderen Start von außen (Neustart des Hosts, `docker start …`).
+- **Erster Aufruf dauert länger:** Jellyfin und Paperless brauchen typischerweise 20–60 s, Immich (vier Container, Postgres) eher 30–90 s.
+- **Hintergrundaufgaben laufen nur im Wachzustand:** Immichs nächtliche Jobs (Thumbnails, Gesichter, Smart Search), Paperless' Mail-Abruf und Consume-Ordner sowie Jellyfins geplante Bibliotheks-Scans laufen nur, wenn der Dienst gerade wach ist. Wer z. B. per Scanner in den Paperless-Consume-Ordner schreibt, sollte Paperless aus der Gruppe nehmen (siehe unten).
+- **Homepage:** Die Kacheln der schlafenden Dienste haben keinen Statuspunkt mehr – er wäre im Schlaf immer rot. Ein Klick auf die Kachel weckt den Dienst.
+- **Monitoring:** Für schlafende Container gibt es keinen `ContainerDown`-Alert (er wäre im Schlaf immer an). Stattdessen meldet `TargetDownWhileAwake`, wenn Immich oder Grafana **wach** sind, aber nicht antworten. Beim Aufwachen können kurz 504-Antworten auftauchen (`TraefikHighErrorRate`).
+- **Datenbank-Backup:** `backup-db` (02:30) weckt `immich-postgres` für den Dump selbst auf; Sablier legt es danach wieder schlafen. Die SQLite-Dumps (Paperless, Grafana) lesen direkt aus dem Volume und funktionieren auch im Schlaf.
+- **Restore:** `restore-db` für Immich verlangt ein laufendes `immich-postgres` – vorher `docker start immich-postgres`.
+
+### Nützliche Befehle
+
+```bash
+docker compose ps -a                     # alle Container, auch schlafende ("exited")
+docker logs sablier --tail 50            # wer wurde wann geweckt / schlafen gelegt
+docker start jellyfin                    # von Hand wecken (schläft nach 30 min wieder ein)
+```
+
+### Einen Dienst dauerhaft wach halten
+
+Am Dienst die drei Labels `sablier.enable`, `sablier.group` und `traefik.docker.allownonrunning` entfernen, am Router die Middleware `sablier-<gruppe>@file` streichen, die Middleware in `config/traefik/dynamic/sablier.yml` löschen, den Dienst in `scripts/stack-up.sh` von `schlafend` in eine `phase` verschieben und in `config/prometheus/rules/alerts.yml` wieder eine `ContainerDown_<name>`-Regel anlegen. Danach `up`. Die CI (Job „Dienst-Konfigurationen“) meldet, falls eine der Stellen vergessen wurde.
+
+### Einen weiteren Dienst schlafen legen
+
+1. Am Container (in `compose/…`):
+   ```yaml
+   labels:
+     - "sablier.enable=true"
+     - "sablier.group=<gruppe>"
+     - "traefik.docker.allownonrunning=true"
+     - "traefik.http.routers.<router>.middlewares=<bisherige Kette>,sablier-<gruppe>@file"
+   ```
+   Abhängigkeiten (Datenbank, Redis), die nur dieser Dienst nutzt, bekommen ebenfalls `sablier.enable=true` und dieselbe Gruppe, aber keine Traefik-Labels.
+2. In `config/traefik/dynamic/sablier.yml` eine Middleware `sablier-<gruppe>` nach dem Muster der vorhandenen anlegen.
+3. In `scripts/stack-up.sh` den Dienst aus seiner `phase` in die `schlafend`-Zeile verschieben.
+4. In `config/prometheus/rules/alerts.yml` seine `ContainerDown_<name>`-Regel entfernen; hat er einen Prometheus-Scrape-Job, diesen in `TargetDown` ausnehmen und in `TargetDownWhileAwake` aufnehmen.
+5. In `config/homepage/services.yaml` den `siteMonitor` der Kachel entfernen.
+6. `up` – das erzeugt die geänderten Container neu.
+
+Ein Dienst braucht einen Docker-Healthcheck, sonst lässt Sablier Anfragen durch, bevor er wirklich bereit ist.
+
+### Sicherheit
+
+Sablier muss Container starten und stoppen und hat dafür einen **eigenen** Socket-Proxy (`sablier-socket-proxy`) mit `POST=1`. Der Proxy filtert nur nach HTTP-Methode und Pfad, d. h. wer ihn erreicht, könnte auch Container anlegen – faktisch root auf dem Host. Deshalb hängen Proxy und Sablier allein im internen Netz `sablier-socket`; die Sablier-API erreicht nur Traefik (Netz `sablier-network`). Der bisherige `socket-proxy` bleibt unverändert lesend (`POST=0`). Sablier nimmt außerdem nur Anfragen für Container mit `sablier.enable=true` an (`--provider.reject-unlabeled-requests`).
+
+### Wenn ein Dienst nicht mehr aufwacht
+
+- **Traefik zeigt einen Fehler 500 „Sablier is unreachable“:** `docker ps --filter name=sablier` – laufen `sablier` und `sablier-socket-proxy`? Sonst `up`.
+- **Fehler bei allen schlafenden Diensten direkt nach einem Traefik-Neustart:** Traefik lädt das Plugin beim Start von `plugins.traefik.io`. War die Seite nicht erreichbar, steht im Log `docker logs traefik | grep -i plugin` ein Fehler. Netz prüfen, dann `docker restart traefik`.
+- **Warteseite hängt:** `docker logs sablier --tail 50` und `docker logs <dienst>` – meist wird der Container nicht `healthy`. Nach fünf Minuten bricht Sablier den Start ab.
+- **Plugin-Version:** Sablier-Plugin `v1.5.1` (in `config/traefik/traefik.template.yml`) passt zu Traefik 3.7. Wird Traefik auf 3.8 gehoben, dort auf `v1.6.0` oder neuer ziehen – Renovate erkennt diese Zeile nicht.
 
 ---
 

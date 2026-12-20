@@ -45,8 +45,15 @@ services:
       retries: 3
       start_period: 60s
     labels:
+      # Schlafmodus (compose/infrastructure/sablier.yml): Sablier stoppt den
+      # Dienst nach Inaktivitaet, die Middleware sablier-jellyfin weckt ihn bei
+      # der naechsten Anfrage. allownonrunning: Traefik behaelt den Router,
+      # auch wenn der Container gerade gestoppt ist.
+      - "sablier.enable=true"
+      - "sablier.group=jellyfin"
+      - "traefik.docker.allownonrunning=true"
       - "traefik.enable=true"
       - "traefik.http.routers.jellyfin.rule=Host(`jellyfin.${DOMAIN}`)"
       - "traefik.http.routers.jellyfin.entrypoints=websecure"
       - "traefik.http.services.jellyfin.loadbalancer.server.port=8096"
-      - "traefik.http.routers.jellyfin.middlewares=default-chain@file"
+      - "traefik.http.routers.jellyfin.middlewares=default-chain@file,sablier-jellyfin@file"

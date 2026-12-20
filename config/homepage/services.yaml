@@ -67,13 +67,19 @@
     - Immich:
         icon: immich.png
         href: "{{HOMEPAGE_VAR_URL_IMMICH}}"
-        description: Fotos
-        siteMonitor: http://immich-server:2283
+        description: Fotos (schläft bei Nichtnutzung)
+        # Kein siteMonitor: schläft bei Nichtnutzung (Sablier). Der Monitor
+        # geht direkt an den Container, nicht über Traefik – er würde den
+        # Dienst also nicht wecken, sondern nur einen roten Punkt zeigen.
+        # Ein Klick auf die Kachel weckt ihn.
     - Jellyfin:
         icon: jellyfin.png
         href: "{{HOMEPAGE_VAR_URL_JELLYFIN}}"
-        description: Filme & Serien
-        siteMonitor: http://jellyfin:8096
+        description: Filme & Serien (schläft bei Nichtnutzung)
+        # Kein siteMonitor: schläft bei Nichtnutzung (Sablier). Der Monitor
+        # geht direkt an den Container, nicht über Traefik – er würde den
+        # Dienst also nicht wecken, sondern nur einen roten Punkt zeigen.
+        # Ein Klick auf die Kachel weckt ihn.
 
 - Cloud:
     - OpenCloud:
@@ -86,8 +92,11 @@
     - Paperless-NGX:
         icon: paperless-ngx.png
         href: "{{HOMEPAGE_VAR_URL_PAPERLESS}}"
-        description: Dokumentenarchiv
-        siteMonitor: http://paperless:8000
+        description: Dokumentenarchiv (schläft bei Nichtnutzung)
+        # Kein siteMonitor: schläft bei Nichtnutzung (Sablier). Der Monitor
+        # geht direkt an den Container, nicht über Traefik – er würde den
+        # Dienst also nicht wecken, sondern nur einen roten Punkt zeigen.
+        # Ein Klick auf die Kachel weckt ihn.
     - PDF-Tools:
         icon: bentopdf.png
         href: "{{HOMEPAGE_VAR_URL_PDF}}"
@@ -136,8 +145,11 @@
     - Grafana:
         icon: grafana.png
         href: "{{HOMEPAGE_VAR_URL_GRAFANA}}"
-        description: Dashboards
-        siteMonitor: http://grafana:3000
+        description: Dashboards (schläft bei Nichtnutzung)
+        # Kein siteMonitor: schläft bei Nichtnutzung (Sablier). Der Monitor
+        # geht direkt an den Container, nicht über Traefik – er würde den
+        # Dienst also nicht wecken, sondern nur einen roten Punkt zeigen.
+        # Ein Klick auf die Kachel weckt ihn.
     - Prometheus:
         icon: prometheus.png
         href: "{{HOMEPAGE_VAR_URL_PROMETHEUS}}"

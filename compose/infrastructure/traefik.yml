@@ -4,6 +4,11 @@ volumes:
     name: apphost_traefik_certs
   traefik_config:
     name: apphost_traefik_config
+  # Heruntergeladene Traefik-Plugins (Sablier). Traefik schreibt sie relativ
+  # zum Arbeitsverzeichnis (/) nach ./plugins-storage – der Container ist
+  # read_only, also braucht das einen eigenen beschreibbaren Ort.
+  traefik_plugins:
+    name: apphost_traefik_plugins
 services:
   # Init-Container: rendert traefik.yml aus dem Template (Platzhalter aus .env)
   # bei jedem Start und beendet sich.
@@ -124,6 +129,10 @@ services:
       # Fuer Dienste, die dem Remote-User-Header vertrauen (aktuell Grocy) und
       # deshalb nicht im flachen traefik-public stehen duerfen.
       sso-header-network: {}
+      # Zur Sablier-API (http://sablier:10000), fuer schlafende Dienste.
+      # Eigenes Netz statt traefik-public, damit nicht jeder Web-Container
+      # Dienste aufwecken oder schlafen legen kann.
+      sablier-network: {}
     ports:
       - "80:8081"
       - "443:8443"
@@ -133,6 +142,8 @@ services:
       - traefik_certs:/certs
       # Gerenderte statische Konfiguration (traefik.yml) vom Init-Container
       - traefik_config:/rendered:ro
+      # Plugin-Downloads (Sablier), siehe experimental.plugins in traefik.template.yml
+      - traefik_plugins:/plugins-storage
       # Restliche Konfiguration aus dem Repo (v.a. das dynamische Verzeichnis
       # /etc/traefik/dynamic, auf das der file-Provider zeigt)
       - ../../config/traefik:/etc/traefik:ro

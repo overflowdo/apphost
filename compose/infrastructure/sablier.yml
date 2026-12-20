@@ -1,0 +1,143 @@
+name: apphost
+# =============================================================================
+# Sablier – ungenutzte Dienste schlafen legen, bei Anfrage wieder wecken
+#
+# Ablauf:
+#   1. Ein Dienst mit dem Label sablier.enable=true wird nach einer Zeit ohne
+#      Anfragen (sessionDuration in config/traefik/dynamic/sablier.yml) von
+#      Sablier GESTOPPT – CPU und RAM sind dann frei.
+#   2. Traefik kennt den Router trotzdem weiter (Label
+#      traefik.docker.allownonrunning=true am Dienst).
+#   3. Kommt eine Anfrage, fragt das Sablier-Plugin in Traefik hier nach.
+#      Sablier startet den Container (inkl. seiner depends_on-Abhängigkeiten),
+#      der Browser sieht solange eine Warteseite, API-Clients (Apps, fetch)
+#      werden festgehalten, bis der Dienst healthy ist.
+#
+# Welche Dienste schlafen und wie lange sie wach bleiben, steht an zwei
+# Stellen, die zusammenpassen müssen:
+#   - Labels sablier.enable / sablier.group am Dienst (compose/...)
+#   - Middleware sablier-<gruppe> in config/traefik/dynamic/sablier.yml
+# Übersicht und Anleitung zum Hinzufügen weiterer Dienste:
+# Installationsanleitung.md, Kapitel "Schlafende Dienste (Sablier)".
+# =============================================================================
+volumes:
+  sablier_data: {name: apphost_sablier_data}
+services:
+  # Eigener Socket-Proxy NUR für Sablier. Der bestehende socket-proxy
+  # (compose/infrastructure/traefik.yml) bleibt bei POST=0 – Traefik, cAdvisor
+  # und Alloy lesen nur.
+  #
+  # Sablier MUSS Container starten und stoppen, braucht also POST. Die Grenze
+  # dieses Proxys ist dieselbe wie beim großen (Methode + Pfadpräfix, nicht
+  # Endpunkt): mit CONTAINERS=1 + POST=1 ist auch POST /containers/create
+  # offen. Wer diesen Proxy erreicht, kann also einen privilegierten Container
+  # anlegen = root auf dem Host. Deshalb:
+  #   - eigenes Netz sablier-socket, internal: true, darin NUR dieser Proxy
+  #     und Sablier (kein anderer Container, kein Traefik)
+  #   - Sablier ist ein statisches Go-Binary in einem scratch-Image (keine
+  #     Shell), dessen API nur Traefik erreicht (Netz sablier-network)
+  #   - IMAGES/NETWORKS/VOLUMES/EXEC/… bleiben aus
+  sablier-socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    container_name: sablier-socket-proxy
+    restart: unless-stopped
+    runtime: runc
+    userns_mode: "host"
+    networks:
+      - sablier-socket
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      CONTAINERS: 1 # Container auflisten/inspizieren, start/stop/wait (mit POST)
+      EVENTS: 1     # Container-Ereignisse verfolgen (z.B. "von außen gestartet")
+      PING: 1
+      VERSION: 1
+      POST: 1       # Pflicht: start, stop und /wait sind POST-Aufrufe
+      DELETE: 0
+      PUT: 0
+      INFO: 0
+      NETWORKS: 0
+      IMAGES: 0
+      VOLUMES: 0
+      EXEC: 0
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /run:size=16m,mode=0755
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:2375/version"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+    labels:
+      - "traefik.enable=false"
+
+  sablier:
+    image: sablierapp/sablier:1.22.1@sha256:6f2f55318ba7eeb2ad0dbfc555347d15ae3864cb152d684c0b261f6a769ee993
+    container_name: sablier
+    restart: unless-stopped
+    runtime: runc
+    depends_on:
+      sablier-socket-proxy:
+        condition: service_healthy
+    command:
+      - start
+      - --provider.name=docker
+      # Beim Start von Sablier laufende Dienste NICHT sofort abwürgen ...
+      - --provider.auto-stop-on-startup=false
+      # ... sondern jedem Dienst, der von außen gestartet wurde (`up`,
+      # `up-all`, Neustart des Hosts, `docker start` im Backup-Skript), eine
+      # Sitzung mit der Standarddauer geben. Läuft sie ohne Anfrage ab, legt
+      # Sablier ihn schlafen. So kommt nichts durcheinander, egal wie ein
+      # Container hochgefahren wurde.
+      - --provider.auto-warm-externally-started=true
+      - --sessions.default-duration=30m
+      # Vor dem Stoppen prüfen, dass der Container (noch) sablier.enable=true
+      # trägt – wer das Label entfernt und neu erzeugt, wird nicht mehr
+      # schlafen gelegt.
+      - --provider.verify-enabled-on-expiration=true
+      # Anfragen per Containername (statt Gruppe) nur für Container mit
+      # sablier.enable=true. Sonst könnte über die API JEDER Container des
+      # Hosts gestartet werden, auch bewusst gestoppte.
+      - --provider.reject-unlabeled-requests=true
+      # Sitzungen überstehen einen Neustart von Sablier.
+      - --storage.file=/data/state.json
+      # Startet Immich samt Postgres/ML mal länger als die Vorgabe (1m), soll
+      # Sablier nicht vorzeitig aufgeben. Die Wartezeit für festgehaltene
+      # API-Anfragen begrenzt das Plugin separat (blocking.timeout).
+      - --strategy.blocking.default-timeout=3m
+      - --strategy.dynamic.default-theme=ghost
+      - --strategy.dynamic.show-details-by-default=true
+      - --logging.level=info
+    environment:
+      DOCKER_HOST: tcp://sablier-socket-proxy:2375
+      TZ: Europe/Berlin
+    networks:
+      sablier-socket: {}
+      # Hier erreicht Traefik die API (http://sablier:10000) – sonst niemand.
+      sablier-network: {}
+    volumes:
+      - sablier_data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 64M}
+        reservations: {memory: 16M}
+    healthcheck:
+      # scratch-Image ohne Shell/wget – das Binary bringt einen eigenen
+      # Health-Befehl mit (GET http://localhost:10000/health).
+      test: ["CMD", "/bin/sablier", "health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    labels:
+      - "traefik.enable=false"

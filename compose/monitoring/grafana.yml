@@ -83,8 +83,15 @@ services:
       retries: 3
       start_period: 30s
     labels:
+      # Schlafmodus (compose/infrastructure/sablier.yml): Sablier stoppt den
+      # Dienst nach Inaktivitaet, die Middleware sablier-grafana weckt ihn bei
+      # der naechsten Anfrage. allownonrunning: Traefik behaelt den Router,
+      # auch wenn der Container gerade gestoppt ist.
+      - "sablier.enable=true"
+      - "sablier.group=grafana"
+      - "traefik.docker.allownonrunning=true"
       - "traefik.enable=true"
       - "traefik.http.routers.grafana.rule=Host(`${GRAFANA_SUBDOMAIN:-grafana}.${DOMAIN}`)"
       - "traefik.http.routers.grafana.entrypoints=websecure"
       - "traefik.http.services.grafana.loadbalancer.server.port=3000"
-      - "traefik.http.routers.grafana.middlewares=strip-remote-user@file,default-chain@file"
+      - "traefik.http.routers.grafana.middlewares=strip-remote-user@file,default-chain@file,sablier-grafana@file"

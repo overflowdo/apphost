@@ -78,6 +78,24 @@ phase() {
     ram
 }
 
+# Schlafende Dienste (Sablier, compose/infrastructure/sablier.yml) werden nur
+# ANGELEGT, nicht gestartet: `create` zieht fehlende Images und erzeugt den
+# Container mit aktueller Konfiguration neu, falls sie sich geändert hat (z.B.
+# nach einem Renovate-Update). Gestartet wird erst, wenn jemand den Dienst
+# aufruft – dann übernimmt Sablier, samt depends_on-Abhängigkeiten.
+#
+# Ein bereits laufender, unveränderter Container bleibt dabei unangetastet und
+# schläft nach Ablauf seiner Sitzung ein.
+#
+# Nebeneffekt, der hier den eigentlichen Unterschied macht: die schweren
+# Dienste (Immich, Paperless, Jellyfin) belasten beim Start des Stacks weder
+# RAM noch USB-Platte.
+schlafend() {
+    local title="$1"; shift
+    echo "==> ${title}"
+    dc create "$@"
+}
+
 # --- Pre-flight: fehlende Secrets erzeugen (idempotent) ---------------------
 # Prüft ALLE per Bind-Mount eingehängten Secret-Dateien. Liegt in einer eigenen
 # Datei, weil der Alias `up-all` (docker compose up -d) sie ebenfalls aufruft.
@@ -91,17 +109,18 @@ bash scripts/ensure-secrets.sh
 # (.github/workflows/ci.yml, Schritt "Startphasen gegen den Stack abgleichen").
 # Nicht aufzuführen sind nur Container, die per depends_on mitkommen –
 # socket-proxy hängt an Traefik, traefik-init und alloy-init an ihren Diensten.
-phase "Phase 1  – Reverse Proxy + SSO"        traefik authelia
+# Dienste, die schlafen dürfen, stehen in `schlafend`, nicht in `phase` – die
+# CI behandelt beide Listen gleich (beides zählt als "von up erreicht").
+phase "Phase 1  – Reverse Proxy + SSO + Sablier" traefik authelia sablier
 phase "Phase 2  – leichte Dienste (SSD)"      homepage ntfy bichon vaultwarden openspeedtest bento-pdf ca-download radicale grocy backup-trigger
-phase "Phase 3  – Monitoring"                 prometheus grafana loki alertmanager node-exporter cadvisor alloy
-phase "Phase 4  – Immich: DB + Cache"         immich-postgres immich-redis
-phase "Phase 4b – Immich: Server"             immich-server
-phase "Phase 4c – Immich: Machine Learning"   immich-machine-learning
-phase "Phase 5  – OpenCloud + Collabora"      collabora opencloud
-phase "Phase 5b – OpenCloud: Collaboration"   collaboration
-phase "Phase 6  – Paperless"                  paperless-redis paperless
-phase "Phase 7  – Jellyfin + Redis-Exporter"  jellyfin immich-redis-exporter paperless-redis-exporter
+phase "Phase 3  – Monitoring"                 prometheus loki alertmanager node-exporter cadvisor alloy
+phase "Phase 4  – OpenCloud + Collabora"      collabora opencloud
+phase "Phase 4b – OpenCloud: Collaboration"   collaboration
+phase "Phase 5  – Redis-Exporter"             immich-redis-exporter paperless-redis-exporter
+schlafend "Schlafende Dienste – nur anlegen, Sablier weckt bei Bedarf" immich-postgres immich-redis immich-server immich-machine-learning paperless-redis paperless jellyfin grafana
 
 echo
-echo "Fertig – Gesamtstatus:"
+echo "Fertig – Gesamtstatus (schlafende Dienste fehlen hier, solange sie niemand aufruft):"
 dc ps
+echo
+echo "Alle Container inkl. schlafender:  docker compose ps -a"

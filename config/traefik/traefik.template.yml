@@ -8,6 +8,26 @@ api:
   insecure: false
 ping:
   entryPoint: "traefik-internal"
+# Plugins
+#
+# Sablier-Middleware: legt ungenutzte Dienste schlafen und weckt sie bei einer
+# Anfrage (Server: compose/infrastructure/sablier.yml, Middlewares:
+# dynamic/sablier.yml).
+#
+# Version 1.5.1 statt der neuesten: ab 1.6.0 verlangt das Plugin Traefik 3.8
+# (Yaegi v2). Mit dem Traefik-Update auf 3.8 hier mitziehen – Renovate kennt
+# diese Zeile NICHT.
+#
+# Traefik lädt das Plugin beim Start von plugins.traefik.io nach
+# /plugins-storage (eigenes Volume, der Rest des Containers ist read-only).
+# Ist die Seite beim Start nicht erreichbar, deaktiviert Traefik das Plugin:
+# die Router der schlafenden Dienste liefern dann einen Fehler, alle anderen
+# laufen normal weiter. Abhilfe: Netz prüfen, `docker restart traefik`.
+experimental:
+  plugins:
+    sablier:
+      moduleName: "github.com/sablierapp/sablier-traefik-plugin"
+      version: "v1.5.1"
 # Entry Points
 #
 # HINWEIS zu encodedCharacters: Hier stand an jedem Entrypoint ein Block, der

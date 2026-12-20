@@ -8,7 +8,9 @@ cat <<'EOF'
 
   Docker-Stack
     up             Stack GESTAFFELT starten: erzeugt fehlende Secrets und fährt
-                   die USB-/RAM-schweren Dienste nacheinander hoch
+                   die USB-/RAM-schweren Dienste nacheinander hoch. Immich,
+                   Paperless, Jellyfin und Grafana werden nur angelegt – sie
+                   schlafen, bis sie jemand aufruft (Sablier)
     up-all         Alle Container auf einmal (docker compose up -d) – Notnagel
     down           Alle Container stoppen
     logs           Live-Logs aller Container
