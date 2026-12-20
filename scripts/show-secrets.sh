@@ -56,6 +56,7 @@ line "OpenCloud"  "admin / $(env_val OPENCLOUD_ADMIN_PASSWORD)"
 line "ntfy"       "admin / $(env_val NTFY_ADMIN_PASSWORD)"
 line "Bichon"     "admin / admin@bichon   (Image-Standard; 1. Login ändern: Settings->Profile)"
 line "Grocy"      "SSO über Authelia (kein eigener Login)"
+line "Lyftr"      "eigenes Konto (beim 1. Aufruf registrieren), danach LYFTR_REGISTRATION=closed"
 echo
 echo "▶ Kalender – Radicale (für DAVx5 am Handy)"
 # Nutzer: bevorzugt aus .env; fehlt RADICALE_USER dort, aus der htpasswd-Datei

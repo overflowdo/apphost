@@ -103,3 +103,21 @@ http:
             refreshFrequency: 3s
           blocking:
             timeout: 25s
+
+    # Lyftr (Trainingstagebuch) – Gruppe umfasst API (lyftr) und Web-App
+    # (lyftr-web). Im Gym Mode speichert jeder Satz sofort, das hält Lyftr
+    # während des Trainings wach; der Pausentimer läuft im Browser bzw. in der
+    # App. Die Go-API ist in wenigen Sekunden oben, die Android-App wartet dank
+    # blocking einfach kurz.
+    sablier-lyftr:
+      plugin:
+        sablier:
+          sablierUrl: http://sablier:10000
+          group: lyftr
+          sessionDuration: 30m
+          dialTimeout: 2s
+          dynamic:
+            displayName: Lyftr wird gestartet
+            refreshFrequency: 3s
+          blocking:
+            timeout: 25s

@@ -143,7 +143,7 @@ groups:
       #
       # Ebenfalls bewusst ohne Regel: alles mit dem Label sablier.enable=true
       # (Immich samt DB/ML/Valkey, Paperless samt Valkey, Jellyfin, Grafana,
-      # Collabora).
+      # Collabora, Lyftr samt Web-App).
       # Diese Container legt Sablier nach Inaktivität absichtlich schlafen –
       # ein absent() wäre dann im Normalbetrieb rot. Die CI nimmt sie aus dem
       # Abgleich heraus und schlägt an, falls doch eine Regel für sie auftaucht.

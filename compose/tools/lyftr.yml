@@ -1,0 +1,131 @@
+name: apphost
+volumes:
+  lyftr_data: {name: apphost_lyftr_data}
+services:
+  # Lyftr – Trainingstagebuch (Sätze mit Gewicht, Bestwerte, Pausentimer im
+  # Gym Mode), dazu Ernährung und Körpergewicht. https://github.com/Cawlumm/lyftr
+  # Zwei Container: lyftr (Go-API + SQLite) und lyftr-web (nginx mit der
+  # Web-App). Beide schlafen (Sablier-Gruppe lyftr).
+  #
+  # Traefik-Routen (Labels unten):
+  #   lyftr.<domain>/                       -> lyftr-web, HINTER Authelia
+  #   lyftr.<domain>/api/                   -> lyftr direkt, OHNE Authelia
+  #   lyftr.<domain>/api/v1/auth/register   -> lyftr, HINTER Authelia
+  # Die API muss an Authelia vorbei, sonst kann sich die Android-App nicht
+  # verbinden (sie schickt ein Bearer-Token, kein Browser-SSO – dasselbe Muster
+  # wie bei Vaultwarden). Die API hat einen eigenen Login (Passwort, JWT) und
+  # pro Client-IP ein Limit auf den Anmelde-Routen. Nur das Anlegen neuer Konten
+  # bleibt hinter Authelia: so kann niemand von außen ein Konto registrieren,
+  # auch nicht im Zeitfenster von REGISTRATION=first-user.
+  #
+  # Warum die API direkt an den Backend-Container geht und nicht durch den
+  # nginx von lyftr-web: der überschreibt X-Forwarded-For mit seiner
+  # Gegenstelle, das wäre immer Traefik. Das Anmelde-Limit der API zählte dann
+  # alle Clients als einen. Direkt hinter Traefik (TRUSTED_PROXIES = Traefik)
+  # sieht die API die echte Client-Adresse.
+  lyftr:
+    image: cwlumm/lyftr-backend:v0.1.0-beta.15@sha256:00bbdfe0cd525408d243dd17ab4f07891ea8044ee97acf47af3dd5c4f3871cee
+    container_name: lyftr
+    restart: unless-stopped
+    runtime: runc
+    # Die API fährt bei SIGTERM bis zu 20 s laufende Anfragen zu Ende; der
+    # Compose-Default von 10 s würde sie vorher mit SIGKILL beenden.
+    stop_grace_period: 30s
+    networks:
+      traefik-public: {}
+    volumes:
+      # lyftr.db (alles, was man einträgt), dazu die lokale Kopie der
+      # Übungsbibliothek und eigene Übungsfotos.
+      - lyftr_data:/app/data
+    env_file:
+      # JWT_SECRET – erzeugt von scripts/update-secrets-lyftr.sh (über
+      # scripts/ensure-secrets.sh, also automatisch bei `up`).
+      - ../../secrets/lyftr.env
+    environment:
+      ENV: production
+      PORT: "3000"
+      DB_TYPE: sqlite
+      DB_PATH: /app/data/lyftr.db
+      CORS_ORIGIN: https://${LYFTR_SUBDOMAIN:-lyftr}.${DOMAIN}
+      # first-user: das erste Konto übernimmt die Instanz, danach ist zu.
+      # Nach der eigenen Anmeldung in der .env LYFTR_REGISTRATION=closed setzen
+      # und `up` – siehe Installationsanleitung, Kapitel 8.
+      REGISTRATION: ${LYFTR_REGISTRATION:-first-user}
+      DEMO_MODE: "false"
+      # Nur Traefik darf X-Forwarded-For setzen (feste IP, siehe
+      # compose/infrastructure/traefik.yml). Kein privates Netz, sonst könnte
+      # jeder Container in traefik-public seine Adresse selbst wählen.
+      TRUSTED_PROXIES: 172.23.1.2
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 256M}
+        reservations: {memory: 32M}
+    healthcheck:
+      # GNU wget im Image: -O /dev/null statt --spider (HEAD -> 404 bei Gin).
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    labels:
+      # Schlafmodus (compose/infrastructure/sablier.yml), Gruppe zusammen mit
+      # lyftr-web. Jeder Aufruf der API (auch aus der Android-App) weckt beide.
+      - "sablier.enable=true"
+      - "sablier.group=lyftr"
+      - "traefik.docker.allownonrunning=true"
+      - "traefik.enable=true"
+      - "traefik.http.services.lyftr-api.loadbalancer.server.port=3000"
+      # API für Web-App und Android-App, ohne Authelia (siehe oben).
+      - "traefik.http.routers.lyftr-api.rule=Host(`${LYFTR_SUBDOMAIN:-lyftr}.${DOMAIN}`) && PathPrefix(`/api/`)"
+      - "traefik.http.routers.lyftr-api.entrypoints=websecure"
+      - "traefik.http.routers.lyftr-api.priority=100"
+      - "traefik.http.routers.lyftr-api.service=lyftr-api"
+      - "traefik.http.routers.lyftr-api.middlewares=lyftr-api-chain@file,sablier-lyftr@file"
+      # Konto anlegen nur nach Authelia-Login. priority 110 > 100.
+      - "traefik.http.routers.lyftr-register.rule=Host(`${LYFTR_SUBDOMAIN:-lyftr}.${DOMAIN}`) && Path(`/api/v1/auth/register`)"
+      - "traefik.http.routers.lyftr-register.entrypoints=websecure"
+      - "traefik.http.routers.lyftr-register.priority=110"
+      - "traefik.http.routers.lyftr-register.service=lyftr-api"
+      - "traefik.http.routers.lyftr-register.middlewares=lyftr-chain@file,sablier-lyftr@file"
+
+  lyftr-web:
+    image: cwlumm/lyftr-frontend:v0.1.0-beta.15@sha256:b819370fa8c395ad2cf62abf37c8b32f91b93ef1584b01c17fbf1c28b674aff7
+    container_name: lyftr-web
+    restart: unless-stopped
+    runtime: runc
+    # nginx löst BACKEND_ORIGIN beim Start auf und startet nicht, wenn der Name
+    # fehlt – deshalb erst, wenn die API läuft. Sablier weckt sie in dieser
+    # Reihenfolge.
+    depends_on:
+      lyftr:
+        condition: service_healthy
+    networks:
+      traefik-public: {}
+    environment:
+      # Ziel der /api-Weiterleitung im nginx des Images. Wird über Traefik nie
+      # benutzt (/api geht dort direkt an lyftr), muss aber auflösen.
+      BACKEND_ORIGIN: lyftr:3000
+    # nginx-Image: Entrypoint rendert Templates als root und wechselt dann auf
+    # den nginx-Nutzer -> kein cap_drop ALL (wie bei den LSIO-Images).
+    security_opt: ['no-new-privileges:true']
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 64M}
+        reservations: {memory: 16M}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    labels:
+      - "sablier.enable=true"
+      - "sablier.group=lyftr"
+      - "traefik.docker.allownonrunning=true"
+      - "traefik.enable=true"
+      - "traefik.http.routers.lyftr.rule=Host(`${LYFTR_SUBDOMAIN:-lyftr}.${DOMAIN}`)"
+      - "traefik.http.routers.lyftr.entrypoints=websecure"
+      - "traefik.http.services.lyftr.loadbalancer.server.port=80"
+      - "traefik.http.routers.lyftr.middlewares=lyftr-chain@file,sablier-lyftr@file"

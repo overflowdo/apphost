@@ -120,7 +120,7 @@ phase "Phase 3  – Monitoring"                 prometheus loki alertmanager nod
 phase "Phase 4  – OpenCloud + Collabora"      collabora-discovery collabora opencloud
 phase "Phase 4b – OpenCloud: Collaboration"   collaboration
 phase "Phase 5  – Redis-Exporter"             immich-redis-exporter paperless-redis-exporter
-schlafend "Schlafende Dienste – nur anlegen, Sablier weckt bei Bedarf" immich-postgres immich-redis immich-server immich-machine-learning paperless-redis paperless jellyfin grafana
+schlafend "Schlafende Dienste – nur anlegen, Sablier weckt bei Bedarf" immich-postgres immich-redis immich-server immich-machine-learning paperless-redis paperless jellyfin grafana lyftr lyftr-web
 
 echo
 echo "Fertig – Gesamtstatus (schlafende Dienste fehlen hier, solange sie niemand aufruft):"

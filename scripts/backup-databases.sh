@@ -116,6 +116,9 @@ SQLITE_DBS=(
     #          (auth-file in config/ntfy/server.yml -> /var/lib/ntfy/users.db)
     "grocy:apphost_grocy_config:data/grocy.db"
     "ntfy:apphost_ntfy_data:users.db"
+    # lyftr: Trainings, Programme, Gewicht, Ernährung (/app/data/lyftr.db).
+    # Liest direkt aus dem Volume, klappt also auch, wenn Lyftr schläft.
+    "lyftr:apphost_lyftr_data:lyftr.db"
 )
 
 for entry in "${SQLITE_DBS[@]}"; do
