@@ -142,7 +142,8 @@ groups:
       # der Container beendet sich nach getaner Arbeit.
       #
       # Ebenfalls bewusst ohne Regel: alles mit dem Label sablier.enable=true
-      # (Immich samt DB/ML/Valkey, Paperless samt Valkey, Jellyfin, Grafana).
+      # (Immich samt DB/ML/Valkey, Paperless samt Valkey, Jellyfin, Grafana,
+      # Collabora).
       # Diese Container legt Sablier nach Inaktivität absichtlich schlafen –
       # ein absent() wäre dann im Normalbetrieb rot. Die CI nimmt sie aus dem
       # Abgleich heraus und schlägt an, falls doch eine Regel für sie auftaucht.
@@ -211,14 +212,14 @@ groups:
           container: "cadvisor"
         annotations:
           summary: "Container läuft nicht: cadvisor"
-      - alert: ContainerDown_collabora
-        expr: absent(container_last_seen{name="collabora"})
+      - alert: ContainerDown_collabora_discovery
+        expr: absent(container_last_seen{name="collabora-discovery"})
         for: 3m
         labels:
           severity: critical
-          container: "collabora"
+          container: "collabora-discovery"
         annotations:
-          summary: "Container läuft nicht: collabora"
+          summary: "Container läuft nicht: collabora-discovery"
       - alert: ContainerDown_collaboration
         expr: absent(container_last_seen{name="collaboration"})
         for: 3m
