@@ -49,6 +49,61 @@ if [[ -z "$AUTHELIA_ADMIN_EMAIL" ]]; then
     exit 1
 fi
 
+# Optional: Mailversand für Authelia (Einmalcodes beim Registrieren des
+# zweiten Faktors). Leer = kein SMTP, Authelia nutzt den filesystem-Notifier.
+AUTHELIA_SMTP_ADDRESS="${AUTHELIA_SMTP_ADDRESS:-}"
+AUTHELIA_SMTP_USERNAME="${AUTHELIA_SMTP_USERNAME:-}"
+AUTHELIA_SMTP_PASSWORD="${AUTHELIA_SMTP_PASSWORD:-}"
+AUTHELIA_SMTP_SENDER="${AUTHELIA_SMTP_SENDER:-}"
+SMTP_BLOCK=""
+if [[ -n "$AUTHELIA_SMTP_ADDRESS" ]]; then
+    # Authelia will das Schema in der Adresse sehen. Ein nackter Hostname
+    # ("mail.example.de:587") wird sonst als smtp:// auf Port 25 gelesen –
+    # der ist bei vielen Providern und Heimanschlüssen zu.
+    case "$AUTHELIA_SMTP_ADDRESS" in
+        smtp://*|submission://*|submissions://*) ;;
+        *)
+            echo "ERROR: AUTHELIA_SMTP_ADDRESS muss mit submissions:// (Port 465)," >&2
+            echo "       submission:// (Port 587, STARTTLS) oder smtp:// beginnen." >&2
+            echo "       Beispiel: AUTHELIA_SMTP_ADDRESS=submissions://smtp.example.de:465" >&2
+            exit 1
+            ;;
+    esac
+    # Absender: die meisten Provider lassen nur die eigene Adresse zu. Ist der
+    # Login eine Mailadresse, nehmen wir die, sonst die Admin-Adresse.
+    if [[ -z "$AUTHELIA_SMTP_SENDER" ]]; then
+        if [[ "$AUTHELIA_SMTP_USERNAME" == *@* ]]; then
+            AUTHELIA_SMTP_SENDER="AppHost <${AUTHELIA_SMTP_USERNAME}>"
+        else
+            AUTHELIA_SMTP_SENDER="AppHost <${AUTHELIA_ADMIN_EMAIL}>"
+        fi
+    fi
+    # Die Werte landen einfach gequotet in einer env_file. Ein ' darin lässt
+    # sich dort nicht maskieren und würde den Wert still abschneiden.
+    for v in "$AUTHELIA_SMTP_ADDRESS" "$AUTHELIA_SMTP_USERNAME" "$AUTHELIA_SMTP_PASSWORD" "$AUTHELIA_SMTP_SENDER"; do
+        if [[ "$v" == *"'"* ]]; then
+            echo "ERROR: Ein AUTHELIA_SMTP_*-Wert in $ENV_FILE enthält ein einfaches Anführungszeichen (')." >&2
+            echo "       Das kann secrets/authelia.env nicht abbilden – bitte ein anderes Passwort wählen." >&2
+            exit 1
+        fi
+    done
+    SMTP_BLOCK="
+# SMTP-Notifier (aus AUTHELIA_SMTP_* in .env). Die Variablen liest Authelia
+# direkt als Config-Keys; config/authelia/configuration.yml schaltet anhand von
+# AUTHELIA_NOTIFIER_SMTP_ADDRESS vom filesystem-Notifier auf SMTP um.
+AUTHELIA_NOTIFIER_SMTP_ADDRESS='${AUTHELIA_SMTP_ADDRESS}'
+AUTHELIA_NOTIFIER_SMTP_SENDER='${AUTHELIA_SMTP_SENDER}'
+AUTHELIA_NOTIFIER_SMTP_IDENTIFIER='${AUTHELIA_SUBDOMAIN}.${DOMAIN}'"
+    if [[ -n "$AUTHELIA_SMTP_USERNAME" ]]; then
+        SMTP_BLOCK+="
+AUTHELIA_NOTIFIER_SMTP_USERNAME='${AUTHELIA_SMTP_USERNAME}'
+AUTHELIA_NOTIFIER_SMTP_PASSWORD='${AUTHELIA_SMTP_PASSWORD}'"
+    fi
+    echo "SMTP-Versand aktiv: ${AUTHELIA_SMTP_ADDRESS} (Absender: ${AUTHELIA_SMTP_SENDER})"
+else
+    echo "Kein AUTHELIA_SMTP_ADDRESS gesetzt – Authelia schreibt Einmalcodes nach /data/notification.txt (Alias: secrets)."
+fi
+
 _openssl() { nix-shell -p openssl --run "openssl $*"; }
 
 gen_secret() {
@@ -152,6 +207,7 @@ AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET='${HMAC_SECRET}'
 OIDC_GRAFANA_SECRET_HASH='${GRAFANA_SECRET_HASH}'
 OIDC_IMMICH_SECRET_HASH='${IMMICH_SECRET_HASH}'
 OIDC_PAPERLESS_SECRET_HASH='${PAPERLESS_SECRET_HASH}'
+${SMTP_BLOCK}
 EOF
 chmod 600 "$OUTPUT_ENV"
 echo "  -> $OUTPUT_ENV"

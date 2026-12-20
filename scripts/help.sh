@@ -25,7 +25,8 @@ cat <<'EOF'
     gc             Nix-Store aufräumen (Generationen > 30 Tage)
 
   Secrets & Zertifikate
-    secrets        Alle Passwörter/Tokens (.env + secrets/) + Authelia-2FA-Link
+    secrets        Alle Passwörter/Tokens (.env + secrets/) + Authelia-TOTP-QR-Code
+                   (secrets --totp-neu: TOTP neu erzeugen, z. B. neues Handy)
     regen-secrets  Secrets neu generieren (nach Passwortänderung in .env)
     ca             Lokales CA-Zertifikat ausgeben (Import in Browser/Handy)
     backup-db      Datenbank-Dumps nach /var/backups/apphost (täglich 02:30 automatisch)

@@ -272,6 +272,7 @@
     gnupg
     age
     openssl
+    qrencode        # TOTP-QR-Code im Terminal (Alias secrets)
 
     # Netzwerk
     iptables
