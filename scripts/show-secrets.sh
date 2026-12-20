@@ -2,6 +2,8 @@
 # Zeigt alle für dich relevanten Passwörter/Tokens an EINEM Ort – aus .env und
 # den generierten Dateien unter secrets/.
 #   Aufruf:  bash scripts/show-secrets.sh   (bzw. der Alias: secrets)
+#            secrets --totp-neu   TOTP des Admins neu erzeugen (neues Handy;
+#                                 das alte Gerät liefert danach falsche Codes)
 #
 # NICHT teilen/pipen. Passwörter änderst du in .env (danach: regen-secrets +
 # betroffene Container neu starten).
@@ -10,6 +12,15 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$ROOT_DIR"
+
+totp_new=0
+for arg in "$@"; do
+    case "$arg" in
+        --totp-neu|--totp-new) totp_new=1 ;;
+        -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "Unbekannte Option: $arg (siehe secrets --help)" >&2; exit 1 ;;
+    esac
+done
 
 # || true: grep liefert bei keinem Treffer Exit 1 -> mit `set -o pipefail` würde
 # eine Zuweisung `x="$(env_val …)"` das Skript unter `set -e` abbrechen.
@@ -62,35 +73,99 @@ line "Nutzer-Login" "Registrierung AUS -> Konto in /admin einladen; Master-PW w�
 echo
 echo "▶ Authelia – Zweiter Faktor (TOTP/WebAuthn)"
 echo "  Pflicht für: traefik. / prometheus. / alertmanager.<domain> und vault.<domain>/admin"
-# Authelia verschickt den Registrierungslink NICHT per Mail, sondern über den
-# filesystem-Notifier in /data/notification.txt im Container (kein SMTP
-# konfiguriert). Ohne diesen Link steht man beim ersten Aufruf eines
-# 2FA-geschützten Dienstes vor einer Aufforderung, die sich nicht erfüllen
-# lässt – deshalb hier direkt mit ausgeben.
+
+# QR-Code fürs Terminal. qrencode steht in environment.systemPackages
+# (nixos/configuration.nix); der nix-shell-Zweig greift nur, solange nach dem
+# Update noch kein rebuild gelaufen ist.
+show_qr() {
+    if command -v qrencode >/dev/null 2>&1; then
+        qrencode -t ansiutf8 -m 2 "$1"
+    elif command -v nix-shell >/dev/null 2>&1; then
+        # URI über stdin: im --run-String müsste sie für die innere Shell gequotet werden.
+        printf '%s' "$1" | nix-shell -p qrencode --run "qrencode -t ansiutf8 -m 2"
+    else
+        echo "  (qrencode fehlt – Geheimnis unten von Hand in die App eintragen)"
+    fi
+}
+
+# TOTP direkt in Authelias Datenbank: gibt es für den Admin schon eins, wird
+# sein QR-Code angezeigt (zum erneuten Einrichten, z. B. zweites Handy). Gibt
+# es keins, wird es angelegt – so klappt die Ersteinrichtung ohne Mail und
+# ohne Einmalcode. --totp-neu ersetzt ein vorhandenes.
+#
+# docker exec als UID 1000 (PUID im Compose-File), nicht als root: SQLite legt
+# beim Schreiben -wal/-shm-Dateien an; gehören die root, kann der laufende
+# Authelia-Prozess die Datenbank danach nicht mehr beschreiben. Die
+# Container-Umgebung (Template-Filter, DOMAIN, Storage-Schlüssel) erbt docker
+# exec, Algorithmus/Stellen/Issuer kommen also aus dem totp-Block der
+# configuration.yml.
+authelia_cli() { docker exec -u 1000:1000 authelia authelia "$@" --config /config/configuration.yml 2>&1; }
+
+admin_user="$(env_val AUTHELIA_ADMIN_USER)"; admin_user="${admin_user:-admin}"
+running=""
+docker_ok=0
 if ! command -v docker >/dev/null 2>&1; then
-    line "Registrierungslink" "(docker nicht verfügbar)"
+    line "Status" "(docker nicht verfügbar)"
 elif ! running="$(docker ps --format '{{.Names}}' 2>/dev/null)"; then
     # Eigener Zweig, damit ein nicht erreichbarer Daemon (bzw. fehlende
     # Gruppenmitgliedschaft) nicht als "Container läuft nicht" erscheint.
-    line "Registrierungslink" "(Docker-Daemon nicht erreichbar – in der Gruppe 'docker'?)"
+    line "Status" "(Docker-Daemon nicht erreichbar – in der Gruppe 'docker'?)"
 elif ! printf '%s\n' "$running" | grep -qx authelia; then
-    line "Registrierungslink" "(Container 'authelia' läuft nicht – erst 'up' ausführen)"
+    line "Status" "(Container 'authelia' läuft nicht – erst 'up' ausführen)"
 else
+    docker_ok=1
+fi
+
+if [[ "$docker_ok" -eq 1 ]]; then
+    uri=""; state=""
+    if [[ "$totp_new" -eq 0 ]]; then
+        # Label der URI ist "<issuer>:<nutzer>"
+        uri="$(authelia_cli storage user totp export uri \
+               | grep -E "^otpauth://totp/[^?]*:${admin_user}\?" | head -1 || true)"
+        [[ -n "$uri" ]] && state="vorhanden"
+    fi
+    if [[ -z "$uri" ]]; then
+        force=()
+        [[ "$totp_new" -eq 1 ]] && force=(--force)
+        out="$(authelia_cli storage user totp generate "$admin_user" "${force[@]}" || true)"
+        uri="$(printf '%s' "$out" | grep -oE "otpauth://[^' ]+" | head -1 || true)"
+        state="neu angelegt"
+        [[ -z "$uri" ]] && printf '  TOTP konnte nicht erzeugt werden:\n%s\n' "$out" | sed 's/^/  /'
+    fi
+    if [[ -n "$uri" ]]; then
+        secret="$(printf '%s' "$uri" | grep -oE '[?&]secret=[A-Z2-7]+' | cut -d= -f2 || true)"
+        line "TOTP (${admin_user})" "$state – QR-Code mit der Authenticator-App scannen:"
+        show_qr "$uri"
+        line "Geheimnis" "${secret:-(siehe URI)}   (für manuelle Eingabe)"
+        if [[ "$state" == "vorhanden" ]]; then
+            echo "  -> Code passt nicht / Handy verloren: secrets --totp-neu"
+        fi
+    fi
+fi
+
+# Für Passkeys/WebAuthn (oder TOTP über das Portal) verlangt Authelia einen
+# EINMALCODE. Der kommt per Mail, wenn AUTHELIA_SMTP_ADDRESS in der .env
+# gesetzt ist, sonst über den filesystem-Notifier in /data/notification.txt.
+# Die einzige URL in dieser Nachricht ist der Link zum WIDERRUFEN des Codes –
+# früher hat dieses Skript genau den als "Registrierungslink" ausgegeben, und
+# wer ihn öffnete, machte den Code ungültig. Deshalb hier den Code selbst.
+smtp_addr="$(env_val AUTHELIA_SMTP_ADDRESS)"
+if [[ -n "$smtp_addr" ]]; then
+    line "Einmalcode (Portal)" "per Mail über ${smtp_addr} an $(env_val AUTHELIA_ADMIN_EMAIL)"
+    echo "  -> kommt keine Mail an: docker logs authelia 2>&1 | grep -i -E 'smtp|notif'"
+elif [[ "$docker_ok" -eq 1 ]]; then
     notify="$(docker exec authelia cat /data/notification.txt 2>/dev/null || true)"
-    # Letzter Eintrag gewinnt: die Datei wird angehängt, der jüngste Link steht
-    # unten. Bewusst über ein generisches URL-Muster statt über einen festen
-    # Pfad – der unterscheidet sich je nach Authelia-Version.
-    link="$(printf '%s' "$notify" | grep -oE 'https://[^[:space:]"<>]+' | tail -1 || true)"
-    if [[ -n "$link" ]]; then
-        subject="$(printf '%s' "$notify" | grep -E '^Subject:' | tail -1 \
-                   | cut -d: -f2- | sed 's/^ *//' || true)"
-        line "Letzte Anforderung" "${subject:-(ohne Betreff)}"
-        line "Registrierungslink" "$link"
-        echo "  -> im Browser öffnen; der Link ist kurzlebig und nur einmal gültig."
+    # Nur die jüngste Nachricht: jede beginnt mit einer "Date:"-Zeile. Darin
+    # steht der Code als erste nicht-leere Zeile nach der ersten Trennlinie.
+    last="$(printf '%s\n' "$notify" | awk '/^Date: /{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}')"
+    code="$(printf '%s' "$last" | awk '/^----------+$/{n++; next} n==1 && NF {print $1; exit}' || true)"
+    if [[ -n "$code" ]]; then
+        when="$(printf '%s\n' "$last" | grep -E '^Date:' | head -1 | cut -d' ' -f2-3 || true)"
+        line "Einmalcode (Portal)" "$code   (angefordert ${when})"
+        echo "  -> nur für 'Register device' im Portal (z. B. Passkey). Kurzlebig, einmalig."
+        echo "     Den Link in der Nachricht NICHT öffnen: der widerruft den Code."
     else
-        line "Registrierungslink" "keine offene Anforderung"
-        echo "  -> erst einen 2FA-Dienst aufrufen und dort 'Register device' klicken,"
-        echo "     danach diesen Befehl erneut ausführen."
+        line "Einmalcode (Portal)" "keine offene Anforderung (nur für Passkeys nötig)"
     fi
 fi
 echo
@@ -102,5 +177,6 @@ else
 fi
 echo
 hr
-echo "  Diese Ausgabe NICHT teilen. Ändern -> .env, dann: regen-secrets"
+echo "  Diese Ausgabe NICHT teilen (enthält das TOTP-Geheimnis). Danach: clear"
+echo "  Ändern -> .env, dann: regen-secrets"
 hr

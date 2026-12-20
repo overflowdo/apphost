@@ -531,25 +531,36 @@ Diese Adressen stehen in `config/authelia/configuration.yml` auf `two_factor` �
 
 Der Vaultwarden-**Tresor** selbst bleibt davon unberührt – die Bitwarden-Clients können kein Browser-SSO. Alle übrigen Dienste bleiben bei `one_factor`.
 
-Beim **ersten** Aufruf einer dieser Adressen verlangt Authelia deshalb die Registrierung eines zweiten Faktors (TOTP-App oder WebAuthn/Passkey). Authelia verschickt dafür einen Bestätigungslink – allerdings nicht per Mail, sondern über den `filesystem`-Notifier in eine Datei im Container (es ist kein SMTP konfiguriert).
+Beim **ersten** Aufruf einer dieser Adressen verlangt Authelia deshalb einen zweiten Faktor (TOTP-App oder WebAuthn/Passkey). Dafür gibt es drei Wege.
 
-Der Link steht in der Ausgabe von `secrets`, zusammen mit allen anderen Zugangsdaten:
+**1. TOTP direkt im Terminal (am schnellsten, ohne Mail):**
 
 ```bash
-secrets        # bzw. bash /opt/monorepo/scripts/show-secrets.sh
+secrets              # zeigt den TOTP-QR-Code für AUTHELIA_ADMIN_USER (legt ihn beim ersten Mal an)
+secrets --totp-neu   # vorhandenes TOTP ersetzen (z. B. neues Handy)
 ```
+
+`secrets` legt das TOTP-Gerät beim ersten Aufruf direkt in Authelias Datenbank an und zeigt danach bei jedem Aufruf denselben QR-Code im Terminal, dazu das Geheimnis zur manuellen Eingabe. QR-Code mit der Authenticator-App scannen – fertig. Die Ausgabe enthält das Geheimnis im Klartext, also danach `clear`. `qrencode` ist dafür in der NixOS-Konfiguration installiert.
+
+**2. Im Portal mit Einmalcode per Mail:** Dafür in der `.env` den Mailversand eintragen, z. B.
+
+```bash
+AUTHELIA_SMTP_ADDRESS=submissions://smtp.example.de:465   # oder submission://…:587 (STARTTLS)
+AUTHELIA_SMTP_USERNAME=noreply@example.de
+AUTHELIA_SMTP_PASSWORD='…'
+```
+
+und danach `regen-secrets` sowie `docker compose up -d --force-recreate authelia`. Die Adresse braucht das Schema (`submissions://` bzw. `submission://`), sonst nimmt Authelia Port 25. Der Code geht an die `email` des Nutzers (beim Admin `AUTHELIA_ADMIN_EMAIL`). Kommt nichts an: `docker logs authelia 2>&1 | grep -i -E 'smtp|notif'`. Authelia startet auch bei falschen SMTP-Daten, damit der Login vor den übrigen Diensten nicht ausfällt.
+
+**3. Im Portal ohne Mail (z. B. für Passkeys):** Ist kein SMTP eingetragen, schreibt Authelia die Nachricht in eine Datei im Container. `secrets` zeigt den Einmalcode daraus an:
 
 ```
 ▶ Authelia – Zweiter Faktor (TOTP/WebAuthn)
-  Pflicht für: traefik. / prometheus. / alertmanager.<domain> und vault.<domain>/admin
-  Letzte Anforderung       Authelia: Register your mobile
-  Registrierungslink       https://auth.<domain>/one-time-code?token=…
-  -> im Browser öffnen; der Link ist kurzlebig und nur einmal gültig.
+  Einmalcode (Portal)      ABCD1234   (angefordert 2026-12-20 12:00:00)
+  -> nur für 'Register device' im Portal (z. B. Passkey). Kurzlebig, einmalig.
 ```
 
-Reihenfolge also: geschützte Adresse aufrufen, im Portal **Register device** klicken, dann `secrets` ausführen und den Link öffnen. Danach den Faktor registrieren (TOTP: QR-Code mit einer Authenticator-App scannen) – ab dann funktioniert der Login normal.
-
-Direkt geht es weiterhin mit `docker exec authelia cat /data/notification.txt`.
+Reihenfolge: geschützte Adresse aufrufen, im Portal **Register device** klicken, `secrets` ausführen und den Code eingeben. Danach den QR-Code im Browser scannen. Den Link in der Nachricht **nicht** öffnen – der widerruft den Code.
 
 > [!NOTE]
 > Ohne diesen Schritt bleibt man vor einer Aufforderung stehen, die sich nicht erfüllen lässt. Wer keinen zweiten Faktor möchte, setzt die betroffenen Regeln in `config/authelia/configuration.yml` zurück auf `policy: one_factor` und startet Authelia neu (`docker compose up -d --force-recreate authelia`).
@@ -623,7 +634,7 @@ Für häufige Verwaltungsaufgaben sind Shell-Aliase definiert, die nach dem Logi
 | `down`          | Alle Container stoppen                                              |
 | `logs`          | Log-Stream aller Container (`docker compose logs -f`)               |
 | `status`        | Docker-Daemon-Status und laufende Container (`docker ps`)           |
-| `secrets`       | Alle Passwörter/Tokens (aus `.env` + `secrets/`) an einem Ort anzeigen – inklusive des Authelia-2FA-Registrierungslinks |
+| `secrets`       | Alle Passwörter/Tokens (aus `.env` + `secrets/`) an einem Ort anzeigen – inklusive Authelia-TOTP-QR-Code (`secrets --totp-neu` erzeugt ihn neu) |
 | `regen-secrets` | Alle Secrets neu generieren (nach Passwortänderungen in der `.env`) |
 | `ca`            | Lokales CA-Zertifikat ausgeben (zum Import in Browser/Handy)         |
 | `backup-db`     | Anwendungskonsistente Datenbank-Dumps nach `/var/backups/apphost` ziehen (läuft sonst täglich 02:30) |
