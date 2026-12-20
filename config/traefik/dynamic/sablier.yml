@@ -82,3 +82,24 @@ http:
             refreshFrequency: 3s
           blocking:
             timeout: 25s
+
+    # Collabora (Office-Editor in OpenCloud). Geweckt vom Editor-Iframe auf
+    # office.<domain>. Anders als oben MIT keepAliveInterval: ein offenes
+    # Dokument redet nur noch über einen WebSocket, ohne neue HTTP-Anfragen –
+    # ohne Keep-alive würde Collabora nach 15 min mitten im Bearbeiten
+    # gestoppt. Hier ist ein offener Tab also gewollt ein Grund, wach zu
+    # bleiben. Die Discovery-Abfrage von collaboration läuft NICHT hierüber
+    # (Router collabora-discovery), sonst schliefe Collabora nie ein.
+    sablier-collabora:
+      plugin:
+        sablier:
+          sablierUrl: http://sablier:10000
+          group: collabora
+          sessionDuration: 15m
+          keepAliveInterval: 1m
+          dialTimeout: 2s
+          dynamic:
+            displayName: Office wird gestartet
+            refreshFrequency: 3s
+          blocking:
+            timeout: 25s

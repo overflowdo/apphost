@@ -290,8 +290,12 @@ jobs:
                   continue
               g = l.get("sablier.group", "default")
               gruppen.add(g)
-              if name in gestartet:
-                  fehler.append(f"{name}: steht in einer phase von stack-up.sh, gehoert zu 'schlafend'")
+              # apphost.start-on-up=true: bewusst gestartet (Collabora muss
+              # einmal laufen, damit collabora-discovery etwas speichern kann).
+              start_on_up = str(l.get("apphost.start-on-up", "")).lower() == "true"
+              if name in gestartet and not start_on_up:
+                  fehler.append(f"{name}: steht in einer phase von stack-up.sh, gehoert zu 'schlafend'"
+                                " (oder Label apphost.start-on-up=true)")
               if str(l.get("traefik.enable", "")).lower() != "true":
                   continue
               if g not in mw_gruppen:

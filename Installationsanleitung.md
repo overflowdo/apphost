@@ -842,11 +842,26 @@ Die Hardware reicht nicht, um alle Dienste dauerhaft laufen zu lassen. Deshalb *
 | `jellyfin`  | jellyfin                                                      | 30 min                    | 4 GB                     |
 | `paperless` | paperless, paperless-redis                                    | 30 min                    | ca. 2,1 GB               |
 | `grafana`   | grafana                                                       | 15 min                    | 512 MB                   |
+| `collabora` | collabora (Office-Editor in OpenCloud)                        | 15 min, solange kein Dokument offen ist | 2 GB       |
 
-Alles andere läuft weiter wie bisher: Traefik, Authelia, Vaultwarden, ntfy, Radicale, Homepage, Monitoring, OpenCloud/Collabora, Backup-Trigger.
+Alles andere läuft weiter wie bisher: Traefik, Authelia, Vaultwarden, ntfy, Radicale, Homepage, Monitoring, OpenCloud (samt collaboration), Backup-Trigger. Vaultwarden, ntfy, Radicale und OpenCloud haben Clients, die ständig im Hintergrund synchronisieren – sie kämen nie zum Schlafen.
 
-> [!NOTE]
-> **Bewusst nicht schlafend: OpenCloud + Collabora.** Der Collaboration-Dienst meldet Collabora beim Start bei OpenCloud an und liest dessen Discovery direkt (nicht über Traefik). Schläft Collabora, bietet OpenCloud „Mit Collabora öffnen“ gar nicht erst an – es gäbe also keine Anfrage, die es weckt. Das ist ohne Teststellung nicht sauber lösbar. Ebenso wach bleiben Vaultwarden, ntfy und Radicale: deren Clients synchronisieren ständig im Hintergrund, sie kämen nie zum Schlafen und sind ohnehin klein.
+#### Sonderfall Collabora
+
+Der collaboration-Dienst von OpenCloud fragt **alle 30 Sekunden** `https://office.<domain>/hosting/discovery` ab. Liefe das durch Sablier, schliefe Collabora nie ein; liefe es ins Leere, böte OpenCloud „Mit Collabora öffnen“ nicht mehr an, und nichts würde Collabora wecken. Deshalb gibt es den kleinen Dienst **`collabora-discovery`** (nginx, ca. 10 MB): Traefik leitet genau diesen Pfad dorthin, nginx holt die Antwort direkt bei Collabora und liefert die zuletzt gespeicherte aus, solange Collabora schläft. Geweckt wird Collabora erst, wenn jemand ein Dokument öffnet (der Editor-Iframe auf `office.<domain>`); solange ein Dokument offen ist, bleibt es wach.
+
+Damit der Cache einmal gefüllt wird, **startet** `up` Collabora (statt es nur anzulegen); nach 30 Minuten schläft es ein.
+
+**Einmal testen nach dem Einspielen:**
+
+```bash
+up
+curl -skI https://office.<domain>/hosting/discovery | grep -i x-discovery-cache   # HIT/MISS/EXPIRED
+docker stop collabora
+curl -skI https://office.<domain>/hosting/discovery | grep -i x-discovery-cache   # muss STALE zeigen
+```
+
+Danach in OpenCloud ein Dokument öffnen: Es erscheint kurz „Office wird gestartet“, dann der Editor. Klappt das nicht, `docker logs collaboration --tail 50` und `docker logs collabora-discovery` ansehen. Zurück zum Dauerbetrieb: die drei Sablier-Labels an `collabora` entfernen (siehe „Einen Dienst dauerhaft wach halten“).
 
 ### Wie es abläuft
 
