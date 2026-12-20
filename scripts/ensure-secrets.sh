@@ -160,6 +160,7 @@ SECRETS=(
     "secrets/ntfy.env:update-secrets-ntfy.sh"
     "secrets/alertmanager_ntfy_password:update-secrets-ntfy.sh"
     "secrets/radicale_users:update-secrets-radicale.sh"
+    "secrets/lyftr.env:update-secrets-lyftr.sh"
 )
 
 missing_generators=()

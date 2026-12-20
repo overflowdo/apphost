@@ -25,7 +25,7 @@ Die vollständige Installations‑ und Betriebsanleitung liegt in **[Installatio
 | Dokumente        | Paperless‑ngx, BentoPDF                                                |
 | Monitoring       | Prometheus, Grafana, Loki, Alertmanager, node/cAdvisor‑Exporter       |
 | Kommunikation    | ntfy (Push), Bichon (Mail‑Archiv)                                      |
-| Tools            | Homepage (Dashboard), Vaultwarden, OpenSpeedTest, Radicale (CalDAV/CardDAV), Grocy |
+| Tools            | Homepage (Dashboard), Vaultwarden, OpenSpeedTest, Radicale (CalDAV/CardDAV), Grocy, Lyftr (Trainingstagebuch) |
 
 ## Kurzüberblick Installation
 
@@ -36,6 +36,6 @@ Die vollständige Installations‑ und Betriebsanleitung liegt in **[Installatio
    (`docker compose up -d` würde alles gleichzeitig hochfahren; beim Erststart
    überlastet das den Host).
 
-Immich, Paperless, Jellyfin, Grafana und Collabora schlafen, solange sie niemand benutzt, und werden beim ersten Aufruf über Traefik automatisch gestartet (Sablier) – siehe [Kapitel 16](Installationsanleitung.md#16-schlafende-dienste-sablier).
+Immich, Paperless, Jellyfin, Grafana, Collabora und Lyftr schlafen, solange sie niemand benutzt, und werden beim ersten Aufruf über Traefik automatisch gestartet (Sablier) – siehe [Kapitel 16](Installationsanleitung.md#16-schlafende-dienste-sablier).
 
 Details, inklusive Betrieb und Wartung (Updates, Backups, AIDE, Renovate), siehe [Installationsanleitung.md](Installationsanleitung.md).

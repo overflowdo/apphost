@@ -590,6 +590,35 @@ Produkte gruppieren (z. B. verschiedene Tomatensoßen) – kein Flag nötig, ein
 
 **Login:** Grocy nutzt echtes Single-Sign-on über Authelia (Reverse-Proxy-Auth, `config/grocy/config.php`) – **kein zweiter Login**. Der Authelia-Login (dein custom Passwort) ist die einzige Anmeldung; der übermittelte Nutzername (i. d. R. `admin`) wird auf den gleichnamigen Grocy-Nutzer abgebildet. Damit das sicher ist, entfernt die `authelia-chain` client-gesetzte `Remote-User`-Header, bevor Authelia den authentifizierten Wert setzt (`config/traefik/dynamic/middlewares.yml`).
 
+
+### Trainingstagebuch (Lyftr)
+
+[Lyftr](https://github.com/Cawlumm/lyftr) protokolliert Krafttraining Satz für Satz mit Gewicht und Wiederholungen (Bibliothek mit über 800 Übungen), zeigt pro Übung Bestwerte und den Gewichtsverlauf und hat einen **Gym Mode** mit Pausentimer nach jedem Satz. Dazu kommen Ernährung und Körpergewicht. Erreichbar unter `https://lyftr.${DOMAIN}` (Subdomain über `LYFTR_SUBDOMAIN`). Lyftr ist noch **Beta**; das Image ist auf eine feste Version gepinnt.
+
+**Erste Anmeldung:**
+
+1. `https://lyftr.${DOMAIN}` aufrufen, bei Authelia anmelden.
+2. In Lyftr **Create account** wählen und ein Konto anlegen (E-Mail und Passwort sind nur für Lyftr; sie werden auch in der Android-App gebraucht). Das erste Konto übernimmt die Instanz (`REGISTRATION=first-user`), jedes weitere wird abgewiesen.
+3. Danach Registrierung ganz schließen: in der `.env` `LYFTR_REGISTRATION=closed` setzen und `up` ausführen.
+
+Das `JWT_SECRET`, mit dem Lyftr Anmeldungen signiert, erzeugt `up` beim ersten Start automatisch in `secrets/lyftr.env` (`scripts/update-secrets-lyftr.sh`).
+
+**Zwei Anmeldungen, und warum:** Die Oberfläche steht hinter Authelia, die API (`/api/`) nicht. Die Android-App schickt nur ein Lyftr-Token und kann kein Browser-SSO – hinter Authelia käme sie nie durch (dasselbe Muster wie bei Vaultwarden). Die API schützt sich mit dem eigenen Lyftr-Login und einem Limit pro Client-IP auf den Anmelde-Routen; Traefik reicht ihr dafür die echte Client-Adresse durch (`TRUSTED_PROXIES` = Traefik). Nur das **Anlegen von Konten** (`/api/v1/auth/register`) bleibt hinter Authelia, damit niemand von außen ein Konto registrieren kann.
+
+**Android-App:** APK von der [Release-Seite](https://github.com/Cawlumm/lyftr/releases) installieren und als Server `https://lyftr.${DOMAIN}` eintragen. Mit der lokalen CA statt Let's Encrypt muss das CA-Zertifikat auf dem Handy installiert sein (Download unter `https://ca.${DOMAIN}`). Eine iOS-App gibt es noch nicht; im Browser auf dem iPhone funktioniert die Web-App.
+
+**Schlafen:** Lyftr schläft wie Immich und Paperless, solange es niemand benutzt (Gruppe `lyftr`, 30 Minuten, siehe [Kapitel 16](#16-schlafende-dienste-sablier)). Die Go-API ist in wenigen Sekunden wach. Im Gym Mode speichert jeder Satz sofort, das hält Lyftr während des Trainings wach.
+
+**Daten und Backup:** Alles liegt in einer SQLite-Datei (`lyftr.db` im Volume `apphost_lyftr_data`). `backup-db` sichert sie jede Nacht mit, das Volume selbst geht ins Medien-Backup. Zurückspielen: `restore-db lyftr`. Zusätzlich kann man in Lyftr unter **Settings > Import & export** alles als JSON oder die Trainings als CSV exportieren.
+
+Passwort vergessen (es gibt keinen Reset per Mail):
+
+```bash
+docker compose exec lyftr ./lyftr-api reset-password du@example.com
+```
+
+Grenzen: Ein Import einer Trainingshistorie, der länger als 30 Sekunden läuft, bricht am Schreib-Timeout von Traefik ab (`writeTimeout` in `config/traefik/traefik.template.yml`); in dem Fall die Datei in kleineren Teilen importieren.
+
 ---
 
 ## 9. AIDE initialisieren
@@ -630,7 +659,7 @@ Für häufige Verwaltungsaufgaben sind Shell-Aliase definiert, die nach dem Logi
 
 | Alias           | Beschreibung                                                        |
 | --------------- | ------------------------------------------------------------------- |
-| `up`            | Stack **gestaffelt** starten: erzeugt fehlende Secrets und fährt die USB-/RAM-schweren Dienste nacheinander hoch (`scripts/stack-up.sh`). Schlafende Dienste (Immich, Paperless, Jellyfin, Grafana) werden nur angelegt, siehe [Kapitel 16](#16-schlafende-dienste-sablier) |
+| `up`            | Stack **gestaffelt** starten: erzeugt fehlende Secrets und fährt die USB-/RAM-schweren Dienste nacheinander hoch (`scripts/stack-up.sh`). Schlafende Dienste (Immich, Paperless, Jellyfin, Grafana, Lyftr) werden nur angelegt, siehe [Kapitel 16](#16-schlafende-dienste-sablier) |
 | `up-all`        | Alle Container **auf einmal** starten – erzeugt vorher ebenfalls fehlende Secrets (`scripts/ensure-secrets.sh`), dann `docker compose up -d`. Notnagel |
 | `down`          | Alle Container stoppen                                              |
 | `logs`          | Log-Stream aller Container (`docker compose logs -f`)               |
@@ -764,7 +793,7 @@ Damit die komplette `apphost`-VM im Notfall wiederhergestellt werden kann, sollt
 
 ### Datenbank-Dumps (läuft automatisch)
 
-Ein VM-Snapshot ist **crash-konsistent**: Er hält den Zustand der Blockgeräte fest, nicht den der Anwendungen. Für die Postgres-Datenbank von Immich und die SQLite-Datenbanken von Authelia, Grafana, Vaultwarden und Paperless heißt das, dass der Snapshot eine Datei mitten in einer Transaktion erwischen kann – beim Zurückspielen ist das im besten Fall eine Recovery, im schlechtesten eine korrupte Datei.
+Ein VM-Snapshot ist **crash-konsistent**: Er hält den Zustand der Blockgeräte fest, nicht den der Anwendungen. Für die Postgres-Datenbank von Immich und die SQLite-Datenbanken von Authelia, Grafana, Vaultwarden, Paperless, Grocy, ntfy und Lyftr heißt das, dass der Snapshot eine Datei mitten in einer Transaktion erwischen kann – beim Zurückspielen ist das im besten Fall eine Recovery, im schlechtesten eine korrupte Datei.
 
 Deshalb legt der systemd-Timer `apphost-db-backup` täglich um **02:30** saubere Dumps unter `/var/backups/apphost` ab (`pg_dumpall` für Postgres, die SQLite-Online-Backup-API für den Rest). Die liegen dort als normale Dateien und werden vom Proxmox-Snapshot einfach mitgesichert. Aufbewahrt werden 14 Tage. Jeder SQLite-Dump wird direkt nach dem Schreiben mit `PRAGMA quick_check` gegengeprüft – ein unbrauchbares Backup soll dort auffallen und nicht erst beim Restore.
 
@@ -854,6 +883,7 @@ Die Hardware reicht nicht, um alle Dienste dauerhaft laufen zu lassen. Deshalb *
 | `paperless` | paperless, paperless-redis                                    | 30 min                    | ca. 2,1 GB               |
 | `grafana`   | grafana                                                       | 15 min                    | 512 MB                   |
 | `collabora` | collabora (Office-Editor in OpenCloud)                        | 15 min, solange kein Dokument offen ist | 2 GB       |
+| `lyftr`     | lyftr, lyftr-web (Trainingstagebuch)                          | 30 min                    | 320 MB                   |
 
 Alles andere läuft weiter wie bisher: Traefik, Authelia, Vaultwarden, ntfy, Radicale, Homepage, Monitoring, OpenCloud (samt collaboration), Backup-Trigger. Vaultwarden, ntfy, Radicale und OpenCloud haben Clients, die ständig im Hintergrund synchronisieren – sie kämen nie zum Schlafen.
 
@@ -891,7 +921,7 @@ Erst durch Authelia bzw. das Rate-Limit, dann Sablier: Anfragen, die ohnehin abg
 - **Hintergrundaufgaben laufen nur im Wachzustand:** Immichs nächtliche Jobs (Thumbnails, Gesichter, Smart Search), Paperless' Mail-Abruf und Consume-Ordner sowie Jellyfins geplante Bibliotheks-Scans laufen nur, wenn der Dienst gerade wach ist. Wer z. B. per Scanner in den Paperless-Consume-Ordner schreibt, sollte Paperless aus der Gruppe nehmen (siehe unten).
 - **Homepage:** Die Kacheln der schlafenden Dienste haben keinen Statuspunkt mehr – er wäre im Schlaf immer rot. Ein Klick auf die Kachel weckt den Dienst.
 - **Monitoring:** Für schlafende Container gibt es keinen `ContainerDown`-Alert (er wäre im Schlaf immer an). Stattdessen meldet `TargetDownWhileAwake`, wenn Immich oder Grafana **wach** sind, aber nicht antworten. Beim Aufwachen können kurz 504-Antworten auftauchen (`TraefikHighErrorRate`).
-- **Datenbank-Backup:** `backup-db` (02:30) weckt `immich-postgres` für den Dump selbst auf; Sablier legt es danach wieder schlafen. Die SQLite-Dumps (Paperless, Grafana) lesen direkt aus dem Volume und funktionieren auch im Schlaf.
+- **Datenbank-Backup:** `backup-db` (02:30) weckt `immich-postgres` für den Dump selbst auf; Sablier legt es danach wieder schlafen. Die SQLite-Dumps (Paperless, Grafana, Lyftr) lesen direkt aus dem Volume und funktionieren auch im Schlaf.
 - **Restore:** `restore-db` für Immich verlangt ein laufendes `immich-postgres` – vorher `docker start immich-postgres`.
 
 ### Nützliche Befehle

@@ -135,6 +135,26 @@ http:
         customRequestHeaders:
           X-Forwarded-Proto: "https"
           X-Real-IP: ""
+    # Lyftr (compose/tools/lyftr.yml) liefert aus seinem nginx eigene,
+    # auf die App zugeschnittene Header: CSP, Permissions-Policy mit
+    # camera=(self) für den Barcode-Scanner, frame-ancestors 'none'.
+    # security-headers würde camera=() erzwingen (Scanner tot) und mit
+    # COEP: require-corp die Produktbilder von Open Food Facts blockieren.
+    # Hier deshalb nur, was die App selbst nicht setzt.
+    lyftr-headers:
+      headers:
+        stsSeconds: 63072000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        forceSTSHeader: true
+        contentTypeNosniff: true
+        customResponseHeaders:
+          X-Robots-Tag: "noindex, nofollow, noarchive"
+          Server: ""
+          X-Powered-By: ""
+        customRequestHeaders:
+          X-Forwarded-Proto: "https"
+          X-Real-IP: ""
     # Middleware-Ketten (kombinierte Middlewares)
     # Standard-Kette für öffentliche Services mit eigener Auth
     default-chain:
@@ -166,6 +186,25 @@ http:
           - strip-remote-user
           - forward-auth
           - security-headers
+          - compress
+    # Lyftr-Oberfläche – wie authelia-chain, nur mit lyftr-headers.
+    lyftr-chain:
+      chain:
+        middlewares:
+          - rate-limit
+          - in-flight
+          - strip-remote-user
+          - forward-auth
+          - lyftr-headers
+          - compress
+    # Lyftr-API – ohne Authelia, damit die Android-App sie erreicht. Eigener
+    # Login und Anmelde-Limit pro Client-IP stecken in der API selbst.
+    lyftr-api-chain:
+      chain:
+        middlewares:
+          - rate-limit
+          - in-flight
+          - lyftr-headers
           - compress
     # Für Endpunkte, an denen tatsächlich Zugangsdaten geprüft werden.
     auth-endpoint-chain:

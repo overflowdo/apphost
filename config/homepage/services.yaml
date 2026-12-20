@@ -135,6 +135,11 @@
         # Netz gibt es genau deshalb – dort vertraut ein Dienst dem
         # Remote-User-Header, also darf nur Traefik hinein. Ein Punkt auf der
         # Kachel ist das nicht wert.
+    - Lyftr:
+        icon: mdi-dumbbell
+        href: "{{HOMEPAGE_VAR_URL_LYFTR}}"
+        description: Trainingstagebuch (schläft bei Nichtnutzung)
+        # Kein siteMonitor: schläft bei Nichtnutzung (Sablier), siehe Grafana.
     - SpeedTest:
         icon: openspeedtest.png
         href: "{{HOMEPAGE_VAR_URL_SPEEDTEST}}"

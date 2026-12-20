@@ -127,6 +127,10 @@ access_control:
         # des letzten anzeigen. Ein zweiter Faktor stünde in keinem Verhältnis
         # und würde nur dazu führen, dass man den Weg umgeht.
         - '{{ env "BACKUP_SUBDOMAIN" }}.{{ env "DOMAIN" }}'
+        # Lyftr: greift nur für die Oberfläche und das Anlegen von Konten.
+        # /api/ hat in Traefik einen eigenen Router ohne forward-auth (Android-
+        # App, eigener Login), fragt Authelia also gar nicht erst.
+        - '{{ env "LYFTR_SUBDOMAIN" }}.{{ env "DOMAIN" }}'
       policy: one_factor
     # OIDC-Clients (eigene Auth, aber Authelia als Provider)
     - domain:
