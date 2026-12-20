@@ -62,35 +62,44 @@ line "Nutzer-Login" "Registrierung AUS -> Konto in /admin einladen; Master-PW w�
 echo
 echo "▶ Authelia – Zweiter Faktor (TOTP/WebAuthn)"
 echo "  Pflicht für: traefik. / prometheus. / alertmanager.<domain> und vault.<domain>/admin"
-# Authelia verschickt den Registrierungslink NICHT per Mail, sondern über den
-# filesystem-Notifier in /data/notification.txt im Container (kein SMTP
-# konfiguriert). Ohne diesen Link steht man beim ersten Aufruf eines
-# 2FA-geschützten Dienstes vor einer Aufforderung, die sich nicht erfüllen
-# lässt – deshalb hier direkt mit ausgeben.
-if ! command -v docker >/dev/null 2>&1; then
-    line "Registrierungslink" "(docker nicht verfügbar)"
+echo "  Schnellster Weg für TOTP: 'totp' ausführen -> QR-Code im Terminal scannen."
+# Beim Registrieren im Portal verlangt Authelia (seit 4.38) einen EINMALCODE,
+# keinen Bestätigungslink. Der kommt per Mail, wenn AUTHELIA_SMTP_ADDRESS in
+# der .env gesetzt ist, sonst über den filesystem-Notifier in
+# /data/notification.txt. Die einzige URL in dieser Nachricht ist der Link zum
+# WIDERRUFEN des Codes – früher hat dieses Skript genau den als
+# "Registrierungslink" ausgegeben, und wer ihn öffnete, machte den Code
+# ungültig. Deshalb hier den Code selbst ausgeben.
+smtp_addr="$(env_val AUTHELIA_SMTP_ADDRESS)"
+if [[ -n "$smtp_addr" ]]; then
+    line "Zustellung" "per Mail über ${smtp_addr} an $(env_val AUTHELIA_ADMIN_EMAIL)"
+    echo "  -> kommt keine Mail an: docker logs authelia 2>&1 | grep -i -E 'smtp|notif'"
+elif ! command -v docker >/dev/null 2>&1; then
+    line "Einmalcode" "(docker nicht verfügbar)"
 elif ! running="$(docker ps --format '{{.Names}}' 2>/dev/null)"; then
     # Eigener Zweig, damit ein nicht erreichbarer Daemon (bzw. fehlende
     # Gruppenmitgliedschaft) nicht als "Container läuft nicht" erscheint.
-    line "Registrierungslink" "(Docker-Daemon nicht erreichbar – in der Gruppe 'docker'?)"
+    line "Einmalcode" "(Docker-Daemon nicht erreichbar – in der Gruppe 'docker'?)"
 elif ! printf '%s\n' "$running" | grep -qx authelia; then
-    line "Registrierungslink" "(Container 'authelia' läuft nicht – erst 'up' ausführen)"
+    line "Einmalcode" "(Container 'authelia' läuft nicht – erst 'up' ausführen)"
 else
     notify="$(docker exec authelia cat /data/notification.txt 2>/dev/null || true)"
-    # Letzter Eintrag gewinnt: die Datei wird angehängt, der jüngste Link steht
-    # unten. Bewusst über ein generisches URL-Muster statt über einen festen
-    # Pfad – der unterscheidet sich je nach Authelia-Version.
-    link="$(printf '%s' "$notify" | grep -oE 'https://[^[:space:]"<>]+' | tail -1 || true)"
-    if [[ -n "$link" ]]; then
-        subject="$(printf '%s' "$notify" | grep -E '^Subject:' | tail -1 \
+    # Nur die jüngste Nachricht: jede beginnt mit einer "Date:"-Zeile. Darin
+    # steht der Code als erste nicht-leere Zeile nach der ersten Trennlinie.
+    last="$(printf '%s\n' "$notify" | awk '/^Date: /{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}')"
+    code="$(printf '%s' "$last" | awk '/^----------+$/{n++; next} n==1 && NF {print $1; exit}' || true)"
+    if [[ -n "$code" ]]; then
+        subject="$(printf '%s\n' "$last" | grep -E '^Subject:' | head -1 \
                    | cut -d: -f2- | sed 's/^ *//' || true)"
-        line "Letzte Anforderung" "${subject:-(ohne Betreff)}"
-        line "Registrierungslink" "$link"
-        echo "  -> im Browser öffnen; der Link ist kurzlebig und nur einmal gültig."
+        when="$(printf '%s\n' "$last" | grep -E '^Date:' | head -1 | cut -d' ' -f2-3 || true)"
+        line "Letzte Anforderung" "${subject:-(ohne Betreff)}  ${when}"
+        line "Einmalcode" "$code"
+        echo "  -> im Browser in das Feld 'One-Time Code' eingeben. Kurzlebig, nur einmal"
+        echo "     gültig. Den Link in der Nachricht NICHT öffnen: der widerruft den Code."
     else
-        line "Registrierungslink" "keine offene Anforderung"
+        line "Einmalcode" "keine offene Anforderung"
         echo "  -> erst einen 2FA-Dienst aufrufen und dort 'Register device' klicken,"
-        echo "     danach diesen Befehl erneut ausführen."
+        echo "     danach diesen Befehl erneut ausführen – oder gleich 'totp'."
     fi
 fi
 echo

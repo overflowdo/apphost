@@ -6,7 +6,12 @@ server:
 totp:
   disable: false
   issuer: '{{ env "DOMAIN" }}'
-  algorithm: sha512
+  # SHA1 statt sha512: Google Authenticator, Microsoft Authenticator und viele
+  # andere Apps ignorieren den algorithm-Parameter im QR-Code und rechnen
+  # immer mit SHA1. Mit sha512 scannt die App den Code klaglos ein, liefert
+  # aber Codes, die Authelia nie akzeptiert. Bereits registrierte Geräte
+  # behalten ihren Algorithmus (steht pro Nutzer in der Datenbank).
+  algorithm: sha1
   digits: 6
   period: 30
   skew: 1
@@ -52,9 +57,28 @@ storage:
   # encryption_key kommt aus dem Env AUTHELIA_STORAGE_ENCRYPTION_KEY
   local:
     path: /data/db.sqlite3
+# Zustellung der Einmalcodes (Gerät registrieren, sensible Änderungen).
+# Ist in der .env AUTHELIA_SMTP_ADDRESS gesetzt, schreibt
+# scripts/update-secrets-authelia.sh (Alias regen-secrets) die
+# AUTHELIA_NOTIFIER_SMTP_*-Variablen nach secrets/authelia.env, und Authelia
+# verschickt per Mail. Sonst landet die Nachricht wie bisher in
+# /data/notification.txt; der Alias `secrets` zeigt den Code daraus an.
+# Beides gleichzeitig lehnt Authelia ab, deshalb die Weiche.
+# Ohne Mail geht es auch: der Alias `totp` legt TOTP direkt an und zeigt
+# den QR-Code im Terminal (scripts/authelia-totp.sh).
 notifier:
+  # Ohne diesen Schalter beendet sich Authelia beim Start, wenn der
+  # Mailserver nicht erreichbar ist oder die Anmeldung scheitert – und mit
+  # Authelia fällt der Login vor allen Diensten aus. So startet es trotzdem;
+  # Zustellfehler stehen dann in `docker logs authelia`.
+  disable_startup_check: true
+{{- if env "AUTHELIA_NOTIFIER_SMTP_ADDRESS" }}
+  smtp:
+    subject: '[AppHost] {title}'
+{{- else }}
   filesystem:
     filename: /data/notification.txt
+{{- end }}
 # Brute-Force-Schutz
 regulation:
   max_retries: 5
@@ -78,10 +102,9 @@ access_control:
     # waren bisher nirgends gefordert). Wer hier reinkommt, sieht die komplette
     # Infrastruktur bzw. kann sie umkonfigurieren.
     # WICHTIG beim ersten Login: Authelia verlangt die Registrierung eines
-    # Geräts. Der Bestätigungslink geht an den filesystem-Notifier, nicht per
-    # Mail (kein SMTP konfiguriert). Der Alias `secrets` gibt ihn mit aus:
-    #   secrets        # bzw. bash scripts/show-secrets.sh
-    # Direkt geht auch: docker exec authelia cat /data/notification.txt
+    # Geräts. Den Einmalcode dafür schickt Authelia per Mail, wenn SMTP
+    # eingerichtet ist (siehe notifier oben), sonst zeigt ihn `secrets` an.
+    # Ganz ohne Code: `totp` richtet TOTP direkt ein und zeigt den QR-Code.
     # Bichon ist ein Mail-Archiv: dahinter liegt die gesamte Korrespondenz im
     # Volltext – auch die "Passwort zurücksetzen"-Mails aller anderen Dienste.
     # Damit ist es mindestens so schutzbedürftig wie das Traefik-Dashboard,
