@@ -37,5 +37,10 @@ Setting('FEATURE_FLAG_CALENDAR', false);    // Kalender
 // PSR-7 getHeader() (Bindestrich, NICHT der Default "REMOTE_USER").
 // Der übermittelte Nutzername (Authelia-Login, i.d.R. "admin") muss einem
 // Grocy-Nutzer entsprechen – der Default-Nutzer "admin" existiert bereits.
-Setting('AUTH_CLASS', 'Grocy\\Middleware\\ReverseProxyAuthMiddleware');
+//
+// Namespace seit Grocy 4.7.0 mit "\Auth\" (Middleware reorganisiert). Der alte
+// Name Grocy\Middleware\ReverseProxyAuthMiddleware existiert nicht mehr ->
+// ConfigurationValidator wirft "Configured AUTH_CLASS ... does not exist",
+// jede Seite liefert 500 und der Healthcheck schlägt fehl.
+Setting('AUTH_CLASS', 'Grocy\\Middleware\\Auth\\ReverseProxyAuthMiddleware');
 Setting('REVERSE_PROXY_AUTH_HEADER', 'Remote-User');
