@@ -363,8 +363,6 @@ ENV_RADICALE_PW="$(_prompt_pw_or_random "Radicale/Kalender-Passwort (DAVx5 am Ha
 ENV_NTFY_ALERT="$(_randhex)"
 ENV_IMMICH_DB="$(_randhex)"
 ENV_IMMICH_JWT="$(_randhex 32)"
-ENV_PAPERLESS_SECRET="$(_randhex 32)"
-ENV_PAPERLESS_REDIS="$(_randhex)"
 ENV_COLLABORA_ADMIN="$(_randhex)"
 ENV_GRAFANA_SECRET="$(_randhex 32)"
 
@@ -393,7 +391,6 @@ DOMAIN="$ENV_DOMAIN" ACME_EMAIL="$ENV_ACME_EMAIL" CF_DNS_API_TOKEN="$ENV_CF_TOKE
 AUTHELIA_ADMIN_USER="$ENV_AUTH_USER" AUTHELIA_ADMIN_EMAIL="$ENV_AUTH_EMAIL" AUTHELIA_ADMIN_PASSWORD="$ENV_AUTH_PW" \
 NTFY_ADMIN_PASSWORD="$ENV_NTFY_ADMIN" NTFY_ALERTMANAGER_PASSWORD="$ENV_NTFY_ALERT" \
 IMMICH_DB_PASSWORD="$ENV_IMMICH_DB" IMMICH_JWT_SECRET="$ENV_IMMICH_JWT" \
-PAPERLESS_SECRET_KEY="$ENV_PAPERLESS_SECRET" PAPERLESS_REDIS_PASSWORD="$ENV_PAPERLESS_REDIS" \
 OPENCLOUD_ADMIN_PASSWORD="$ENV_OPENCLOUD_ADMIN" RADICALE_PASSWORD="$ENV_RADICALE_PW" \
 COLLABORA_ADMIN_PASSWORD="$ENV_COLLABORA_ADMIN" \
 GRAFANA_ADMIN_PASSWORD="$ENV_GRAFANA_ADMIN" GRAFANA_SECRET_KEY="$ENV_GRAFANA_SECRET" \
@@ -406,7 +403,6 @@ keys = [
     'AUTHELIA_ADMIN_USER', 'AUTHELIA_ADMIN_EMAIL', 'AUTHELIA_ADMIN_PASSWORD',
     'NTFY_ADMIN_PASSWORD', 'NTFY_ALERTMANAGER_PASSWORD',
     'IMMICH_DB_PASSWORD', 'IMMICH_JWT_SECRET',
-    'PAPERLESS_SECRET_KEY', 'PAPERLESS_REDIS_PASSWORD',
     'OPENCLOUD_ADMIN_PASSWORD',
     'RADICALE_PASSWORD',
     'COLLABORA_ADMIN_PASSWORD',
@@ -517,8 +513,8 @@ echo -e "  ${B}Nach dem Neustart:${N}"
 echo ""
 echo -e "  ${B}1.${N} SSH-Login:     ssh apphost@<IP-ADRESSE>"
 echo -e "  ${B}2.${N} Stack starten: cd /opt/monorepo && bash scripts/stack-up.sh"
-echo -e "     (spaeter als Alias einfach: up - startet GESTAFFELT, damit Immich,"
-echo -e "      OpenCloud und Paperless beim Erststart nicht gleichzeitig auf die"
+echo -e "     (spaeter als Alias einfach: up - startet GESTAFFELT, damit Immich"
+echo -e "      und OpenCloud beim Erststart nicht gleichzeitig auf die"
 echo -e "      USB-Platte schreiben und den Host ueberlasten)"
 echo -e "  ${B}3.${N} Vaultwarden Admin-Token: cat /opt/monorepo/secrets/vaultwarden_admin_token.txt"
 echo ""

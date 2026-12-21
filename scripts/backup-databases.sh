@@ -106,7 +106,6 @@ SQLITE_DBS=(
     "authelia:apphost_authelia_data:db.sqlite3"
     "grafana:apphost_grafana_data:grafana.db"
     "vaultwarden:apphost_vaultwarden_data:db.sqlite3"
-    "paperless:apphost_paperless_data:db.sqlite3"
     # Diese beiden fehlten. Beide halten ihren Zustand in SQLite und wurden von
     # nichts erfasst: nicht von diesem Skript, und /mnt/media sind sie auch
     # nicht. Im crash-konsistenten VM-Snapshot landen sie genau in dem Zustand,

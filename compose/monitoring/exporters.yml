@@ -126,26 +126,6 @@ services:
         limits: {cpus: "0.25", memory: 64M}
     labels:
       - "traefik.enable=false"
-  # redis_exporter für die paperless-Valkey-Instanz (Passwort, documents-network)
-  paperless-redis-exporter:
-    image: oliver006/redis_exporter:v1.100.0-alpine@sha256:a6fbd5a676ba44e02261aec7796a8e3a8ac53868204133cbaf6d475bac73be77
-    container_name: paperless-redis-exporter
-    restart: unless-stopped
-    runtime: runc
-    networks: [documents-network, monitoring-network]
-    environment:
-      REDIS_ADDR: redis://paperless-redis:6379
-      REDIS_PASSWORD: ${PAPERLESS_REDIS_PASSWORD:?}
-      TZ: Europe/Berlin
-    user: "65534:65534"
-    security_opt: ['no-new-privileges:true']
-    cap_drop: [ALL]
-    read_only: true
-    deploy:
-      resources:
-        limits: {cpus: "0.25", memory: 64M}
-    labels:
-      - "traefik.enable=false"
   # Init-Container: setzt Eigentümer und Modus des Alloy-Datenverzeichnisses und
   # beendet sich. Gleiches Muster wie traefik-init.
   #

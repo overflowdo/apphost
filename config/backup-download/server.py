@@ -53,14 +53,6 @@ AREAS = [
         "skip_names": set(),
     },
     {
-        "id": "dokumente",
-        "name": "Dokumente (Paperless)",
-        "root": "/data/dokumente",
-        "sub": "",
-        "skip_paths": {"documents/thumbnails"},
-        "skip_names": set(),
-    },
-    {
         # OpenCloud speichert seit 2.0 mit dem posix-Treiber als normale
         # Ordnerstruktur unter storage/users. Der Rest von /mnt/media/opencloud
         # (NATS, Suchindex, IDM) sind Dienstinterna und gehören nicht in ein

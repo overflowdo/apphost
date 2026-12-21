@@ -29,13 +29,11 @@ jobs:
         # mit "env file not found" ab.
         run: |
           set -euo pipefail
-          sed -e 's/^\(PAPERLESS_REDIS_PASSWORD\)=.*/\1=ci/' .env.example > .env
+          cp .env.example .env
           {
             echo "CF_DNS_API_TOKEN=ci"
             echo "IMMICH_DB_PASSWORD=ci"
             echo "IMMICH_JWT_SECRET=ci"
-            echo "PAPERLESS_SECRET_KEY=ci"
-            echo "PAPERLESS_REDIS_PASSWORD=ci"
             echo "OPENCLOUD_ADMIN_PASSWORD=ci"
             echo "COLLABORA_ADMIN_PASSWORD=ci"
             echo "GRAFANA_ADMIN_PASSWORD=ci"
@@ -46,7 +44,7 @@ jobs:
           touch secrets/authelia.env secrets/authelia_oidc_jwks.pem \
                 secrets/authelia_users.yml secrets/ntfy.env \
                 secrets/alertmanager_ntfy_password secrets/radicale_users \
-                secrets/oidc-grafana.env secrets/oidc-paperless.env \
+                secrets/oidc-grafana.env \
                 secrets/lyftr.env
       - name: Compose-Konfiguration rendern
         run: docker compose config --quiet
@@ -167,11 +165,10 @@ jobs:
         # entfernter Dienst alarmiert für immer.
         run: |
           set -euo pipefail
-          sed -e 's/^\(PAPERLESS_REDIS_PASSWORD\)=.*/\1=ci/' .env.example > .env
+          cp .env.example .env
           {
             echo "CF_DNS_API_TOKEN=ci"; echo "IMMICH_DB_PASSWORD=ci"
-            echo "IMMICH_JWT_SECRET=ci"; echo "PAPERLESS_SECRET_KEY=ci"
-            echo "PAPERLESS_REDIS_PASSWORD=ci"; echo "OPENCLOUD_ADMIN_PASSWORD=ci"
+            echo "IMMICH_JWT_SECRET=ci"; echo "OPENCLOUD_ADMIN_PASSWORD=ci"
             echo "COLLABORA_ADMIN_PASSWORD=ci"; echo "GRAFANA_ADMIN_PASSWORD=ci"
             echo "GRAFANA_SECRET_KEY=ci"; echo "VAULTWARDEN_ADMIN_TOKEN=ci"
           } >> .env
@@ -179,7 +176,7 @@ jobs:
           touch secrets/authelia.env secrets/authelia_oidc_jwks.pem \
                 secrets/authelia_users.yml secrets/ntfy.env \
                 secrets/alertmanager_ntfy_password secrets/radicale_users \
-                secrets/oidc-grafana.env secrets/oidc-paperless.env \
+                secrets/oidc-grafana.env \
                 secrets/lyftr.env
           docker compose config > /tmp/rendered.yml
           python3 - <<'PYEOF'
