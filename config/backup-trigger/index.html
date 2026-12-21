@@ -12,7 +12,7 @@
     font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
     background: #f4f5f7; color: #1c1e21;
   }
-  main { width: min(30rem, 92vw); }
+  main { width: min(30rem, 92vw); padding: 1rem 0; }
   .card {
     background: #fff; border: 1px solid #dfe1e6; border-radius: 12px;
     padding: 1.75rem; box-shadow: 0 1px 3px rgb(0 0 0 / .06);
@@ -33,10 +33,21 @@
   .warn { color: #b45309; }
   .err  { color: #b91c1c; }
   .hint { margin-top: 1.25rem; font-size: .8125rem; color: #6b7280; }
+  .card + .card { margin-top: 1rem; }
+  .areas { list-style: none; margin: 0 0 1.25rem; padding: 0; display: grid; gap: .5rem; }
+  .areas label { display: flex; gap: .6rem; align-items: baseline; cursor: pointer; }
+  .areas .size { margin-left: auto; color: #6b7280; font-size: .875rem; font-variant-numeric: tabular-nums; }
+  a.btn {
+    display: block; box-sizing: border-box; width: 100%; padding: .8rem 1rem;
+    font-weight: 600; text-align: center; text-decoration: none;
+    color: #fff; background: #2563eb; border-radius: 8px;
+  }
+  a.btn:hover { background: #1d4ed8; }
+  a.btn[aria-disabled="true"] { background: #9ca3af; pointer-events: none; }
   @media (prefers-color-scheme: dark) {
     body { background: #16181d; color: #e5e7eb; }
     .card { background: #1f2228; border-color: #33373f; }
-    dt, .sub, .hint { color: #9ca3af; }
+    dt, .sub, .hint, .areas .size { color: #9ca3af; }
     .ok { color: #4ade80; } .warn { color: #fbbf24; } .err { color: #f87171; }
   }
 </style>
@@ -62,6 +73,27 @@
       Startet nur den Medien-Teil in der VM. Einhängen, VM-Abbild, Prune und
       Garbage&nbsp;Collection übernimmt der Proxmox-Host beim Anstecken der
       Platte. Steckt keine Platte, beendet sich der Lauf ohne Wirkung.
+    </p>
+  </div>
+
+  <div class="card">
+    <h1>Dateien herunterladen</h1>
+    <p class="sub">Alle Nutzdateien als ZIP direkt auf dieses Gerät, ohne Jellyfin</p>
+
+    <ul class="areas" id="areas">
+      <li>wird geladen …</li>
+    </ul>
+
+    <a class="btn" id="dl" href="download/dateien.zip" download aria-disabled="true">ZIP herunterladen</a>
+    <div class="msg" id="dlmsg"></div>
+
+    <p class="hint">
+      Das ZIP entsteht beim Herunterladen und ist nicht komprimiert, also etwa
+      so groß wie die Summe oben. Vorher prüfen, ob auf dem Gerät genug Platz
+      ist. Es geht nur ein Download gleichzeitig. Vorschaubilder und
+      umkodierte Videos fehlen absichtlich, sie entstehen neu. Für diesen
+      Download fragt die Anmeldung den zweiten Faktor ab. Was nicht gelesen
+      werden konnte, steht im ZIP in <code>_NICHT_ENTHALTEN.txt</code>.
     </p>
   </div>
 </main>
@@ -128,8 +160,78 @@ document.getElementById('go').addEventListener('click', async (ev) => {
   }
 });
 
+// --- ZIP-Download (compose/tools/backup-download.yml) ----------------------
+// Der Download selbst ist ein normaler Link, KEIN fetch(): nur so schreibt der
+// Browser den Strom direkt auf die Platte. fetch() hielte das ganze ZIP im
+// Speicher – bei Terabyte unmöglich.
+function fmtBytes(b) {
+  if (typeof b !== 'number') return 'Größe wird ermittelt …';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (b >= 1000 && i < u.length - 1) { b /= 1000; i++; }
+  return b.toLocaleString('de-DE', { maximumFractionDigits: i ? 1 : 0 }) + ' ' + u[i];
+}
+
+let areasLoaded = false;
+function updateLink() {
+  const boxes = [...document.querySelectorAll('#areas input')];
+  const picked = boxes.filter(b => b.checked);
+  const sum = picked.reduce((s, b) => s + (Number(b.dataset.bytes) || 0), 0);
+  const link = document.getElementById('dl');
+  const q = picked.map(b => 'b=' + encodeURIComponent(b.value)).join('&');
+  link.href = 'download/dateien.zip' + (q ? '?' + q : '');
+  link.setAttribute('aria-disabled', picked.length && areasLoaded ? 'false' : 'true');
+  link.textContent = picked.length
+    ? 'ZIP herunterladen (' + (sum ? 'ca. ' + fmtBytes(sum) : 'Größe unbekannt') + ')'
+    : 'Mindestens einen Bereich wählen';
+}
+
+async function loadAreas() {
+  const list = document.getElementById('areas');
+  const msg = document.getElementById('dlmsg');
+  try {
+    const r = await fetch('download/bereiche.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    const s = await r.json();
+    // Beim ersten Laden aufbauen, danach nur Größen nachziehen – sonst
+    // gingen abgewählte Häkchen bei jeder Aktualisierung verloren.
+    if (!areasLoaded) {
+      list.replaceChildren(...s.bereiche.map(a => {
+        const li = document.createElement('li');
+        const label = document.createElement('label');
+        const box = document.createElement('input');
+        box.type = 'checkbox'; box.value = a.id; box.checked = true;
+        box.addEventListener('change', updateLink);
+        const name = document.createElement('span');
+        name.textContent = a.name;
+        const size = document.createElement('span');
+        size.className = 'size'; size.id = 'size-' + a.id;
+        label.append(box, name, size); li.append(label);
+        return li;
+      }));
+      areasLoaded = true;
+    }
+    for (const a of s.bereiche) {
+      const box = list.querySelector('input[value="' + a.id + '"]');
+      if (box) box.dataset.bytes = a.bytes ?? '';
+      const el = document.getElementById('size-' + a.id);
+      if (el) el.textContent = typeof a.bytes === 'number'
+        ? fmtBytes(a.bytes) + ' · ' + a.files.toLocaleString('de-DE') + ' Dateien'
+        : fmtBytes(null);
+    }
+    msg.className = s.busy ? 'msg warn' : 'msg';
+    msg.textContent = s.busy ? 'Gerade läuft schon ein Download. Ein zweiter startet erst danach.' : '';
+    updateLink();
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = 'Download-Dienst nicht erreichbar (' + e.message + ').';
+  }
+}
+
 refresh();
+loadAreas();
 setInterval(refresh, 30000);
+setInterval(loadAreas, 60000);
 </script>
 </body>
 </html>

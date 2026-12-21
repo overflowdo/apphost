@@ -79,7 +79,14 @@ entryPoints:
     transport:
       respondingTimeouts:
         readTimeout: "30s"
-        writeTimeout: "30s"
+        # 0 = kein Limit. writeTimeout zählt NICHT pro Schreibvorgang, sondern
+        # für die gesamte Antwort ab Ende der Request-Header. Mit 30s brach
+        # Traefik jede Antwort ab, die länger als 30 Sekunden läuft – das
+        # machte den ZIP-Download auf backup.<domain>/download (Stunden)
+        # unmöglich und traf genauso große Downloads aus OpenCloud, Immich oder
+        # Paperless. Gegen langsame Clients (Slowloris) schützen readTimeout und
+        # idleTimeout; sie sind davon unberührt.
+        writeTimeout: "0s"
         idleTimeout: "120s"
   traefik-internal:
     address: ":8080"

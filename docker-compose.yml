@@ -80,3 +80,4 @@ include:
   - compose/tools/grocy.yml
   - compose/tools/lyftr.yml
   - compose/tools/backup-trigger.yml
+  - compose/tools/backup-download.yml

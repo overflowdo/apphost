@@ -15,9 +15,10 @@
 #     bereit ist, höchstens blocking.timeout lang. Danach 504, die Apps
 #     versuchen es von selbst erneut, der Start läuft im Hintergrund weiter.
 #
-# blocking.timeout 25s: der websecure-Entrypoint hat writeTimeout 30s
-# (traefik.template.yml). Länger festgehaltene Anfragen würde Traefik selbst
-# abbrechen, ohne dass der Client eine saubere Antwort bekommt.
+# blocking.timeout 25s: der websecure-Entrypoint hatte früher writeTimeout 30s
+# (traefik.template.yml, inzwischen 0 wegen großer Downloads). 25s bleiben
+# trotzdem sinnvoll: viele Apps geben selbst nach rund 30s auf und bekommen so
+# vorher eine saubere 504 statt eines Verbindungsabbruchs.
 #
 # sessionDuration: so lange bleibt ein Dienst nach der LETZTEN Anfrage wach.
 # Jede Anfrage verlängert. Absichtlich KEIN keepAliveInterval: sonst hielte

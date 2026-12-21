@@ -86,6 +86,10 @@ http:
       compress:
         excludedContentTypes:
           - "text/event-stream" # Server-Sent Events nicht komprimieren
+          # Schon komprimiert. Vor allem aber der ZIP-Download auf
+          # backup.<domain>/download (bis Terabyte): den noch einmal durch
+          # gzip/Brotli zu schicken, kostet CPU und spart nichts.
+          - "application/zip"
         minResponseBodyBytes: 1024
     # ForwardAuth mit Authelia
     # Schützt Services ohne eigenes OIDC

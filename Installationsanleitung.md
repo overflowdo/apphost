@@ -791,6 +791,28 @@ Damit die komplette `apphost`-VM im Notfall wiederhergestellt werden kann, sollt
 > Ob es läuft, sagt die Kachel „Archivierung" auf dem Dashboard – und wenn
 > nicht, die Alarme `BackupOverdue` / `BackupRotationStalled` per ntfy.
 
+### Alle Dateien als ZIP herunterladen
+
+Auf `https://backup.<domain>` gibt es unter **Dateien herunterladen** einen
+Link, der alle Nutzdateien als ein ZIP direkt auf das aktuelle Gerät lädt:
+Fotos (Immich), Dokumente (Paperless), Cloud-Dateien (OpenCloud) und Kalender
+und Kontakte (Radicale). Jellyfin ist nicht dabei und für den Dienst gar nicht
+sichtbar. Bereiche lassen sich einzeln abwählen, die Seite zeigt die Größe
+vorher an.
+
+- Das ZIP wird beim Herunterladen gebaut und ist **nicht komprimiert**: es ist
+  ungefähr so groß wie die angezeigte Summe. Platz auf dem Zielgerät vorher
+  prüfen.
+- Für den Download verlangt Authelia den **zweiten Faktor**, auch wenn die
+  Backup-Seite selbst nur ein Passwort braucht.
+- Vorschaubilder und umkodierte Videos fehlen absichtlich. Dateien, die nicht
+  gelesen werden konnten, stehen im ZIP in `_NICHT_ENTHALTEN.txt`.
+- Das ist eine **Kopie der Dateien**, kein Ersatz für das Backup oben:
+  Datenbanken (Alben, Tags, Freigaben, Benutzer) sind nicht enthalten.
+
+Dienst: `compose/tools/backup-download.yml`, Code:
+`config/backup-download/server.py`.
+
 ### Datenbank-Dumps (läuft automatisch)
 
 Ein VM-Snapshot ist **crash-konsistent**: Er hält den Zustand der Blockgeräte fest, nicht den der Anwendungen. Für die Postgres-Datenbank von Immich und die SQLite-Datenbanken von Authelia, Grafana, Vaultwarden, Paperless, Grocy, ntfy und Lyftr heißt das, dass der Snapshot eine Datei mitten in einer Transaktion erwischen kann – beim Zurückspielen ist das im besten Fall eine Recovery, im schlechtesten eine korrupte Datei.
