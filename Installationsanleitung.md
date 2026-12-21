@@ -994,6 +994,8 @@ docker stop collabora
 curl -skI https://office.<domain>/hosting/discovery | grep -i x-discovery-cache   # muss STALE zeigen
 ```
 
+Dass Collabora im Schlaf nicht erreichbar ist, protokolliert `collabora-discovery` absichtlich nicht (es wäre alle 30 Sekunden eine Fehlerzeile). Steht im Log dagegen **„Discovery fehlgeschlagen“**, ging die Anfrage wirklich schief, meist weil der Cache leer ist: `docker start collabora` und etwa eine Minute warten, die nächste Abfrage füllt ihn.
+
 Danach in OpenCloud ein Dokument öffnen: Es erscheint kurz „Office wird gestartet“, dann der Editor. Klappt das nicht, `docker logs collaboration --tail 50` und `docker logs collabora-discovery` ansehen. Zurück zum Dauerbetrieb: die drei Sablier-Labels an `collabora` entfernen (siehe „Einen Dienst dauerhaft wach halten“).
 
 ### Wie es abläuft
