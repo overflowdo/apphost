@@ -26,7 +26,12 @@ services:
       traefik-public: {}
     volumes:
       - ../../config/backup-trigger/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ../../config/backup-trigger/index.html:/usr/share/nginx/html/index.html:ro
+      # Ordner statt Einzeldatei: ein Einzeldatei-Bind-Mount hängt am Inode.
+      # git pull ersetzt index.html durch eine NEUE Datei (neuer Inode), der
+      # Container zeigte danach weiter die alte Seite – bis zum Neustart. So
+      # fehlte nach dem Update der Kasten "Dateien herunterladen". Beim Ordner
+      # löst nginx den Namen bei jedem Aufruf neu auf.
+      - ../../config/backup-trigger/html:/usr/share/nginx/html:ro
       # Einziger Schreibzugriff. Verzeichnis + Ownership legt
       # nixos/modules/backup.nix per tmpfiles an (Container-UID 101 des
       # nginx-Unprivileged-Images -> Host REMAP_BASE+101).
