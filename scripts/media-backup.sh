@@ -151,7 +151,7 @@ write_metrics() {  # <aktueller-datastore-oder-leer> <online 0|1> <running 0|1>
     mv -f "$tmp" "$WEB_DIR/status.json"
 }
 
-[[ $EUID -eq 0 ]] || { echo "Bitte als root ausführen (liest /var/lib/docker/volumes)." >&2; exit 1; }
+[[ $EUID -eq 0 ]] || { echo "Bitte als root ausführen (liest die Docker-Volumes)." >&2; exit 1; }
 
 # Verzeichnisse VOR dem ersten möglichen Abbruch anlegen: die Statusdatei muss
 # auch dann entstehen, wenn das Backup noch gar nicht eingerichtet ist (siehe
@@ -244,6 +244,20 @@ else
     log "WARNUNG: $KEYFILE fehlt – es wird UNVERSCHLÜSSELT gesichert."
 fi
 
+# Docker-Volumes: unter userns-remap ("userns-remap": "default",
+# nixos/modules/docker.nix) liegt das Datenverzeichnis des Daemons NICHT unter
+# /var/lib/docker, sondern unter /var/lib/docker/<basis>.<basis>/. Hier stand
+# vorher fest /var/lib/docker/volumes – das ist unter remap ein leerer oder
+# veralteter Ordner, und Vaultwarden, Grocy, OpenCloud-Konfiguration usw.
+# fehlten still im Backup. Basis zur Laufzeit aus /etc/subuid, wie in den
+# anderen Skripten (cut statt awk: awk steht der Unit nicht im PATH).
+REMAP_BASE="$(grep -m1 '^dockremap:' /etc/subuid 2>/dev/null | cut -d: -f2)"
+VOLUMES_DIR="/var/lib/docker/volumes"
+if [[ -n "$REMAP_BASE" && -d "/var/lib/docker/${REMAP_BASE}.${REMAP_BASE}/volumes" ]]; then
+    VOLUMES_DIR="/var/lib/docker/${REMAP_BASE}.${REMAP_BASE}/volumes"
+fi
+log "Docker-Volumes aus $VOLUMES_DIR"
+
 log "starte Backup nach $DATASTORE …"
 # running=1 SOFORT rausschreiben, nicht erst am Ende: bei 1,5 TB läuft der
 # erste Durchgang Stunden, und genau in dieser Zeit will man auf dem Dashboard
@@ -253,7 +267,7 @@ write_metrics "$DATASTORE" 1 1
 STARTED=$(date +%s)
 if proxmox-backup-client backup \
         media.pxar:/mnt/media \
-        volumes.pxar:/var/lib/docker/volumes \
+        volumes.pxar:"$VOLUMES_DIR" \
         repo.pxar:"$ROOT_DIR" \
         dumps.pxar:/var/backups/apphost \
         --repository "$REPO" \
