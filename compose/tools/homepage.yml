@@ -33,7 +33,6 @@ services:
       HOMEPAGE_VAR_URL_IMMICH: https://${IMMICH_SUBDOMAIN:-photos}.${DOMAIN}
       HOMEPAGE_VAR_URL_JELLYFIN: https://jellyfin.${DOMAIN}
       HOMEPAGE_VAR_URL_OPENCLOUD: https://${OPENCLOUD_SUBDOMAIN:-cloud}.${DOMAIN}
-      HOMEPAGE_VAR_URL_PAPERLESS: https://paperless.${DOMAIN}
       HOMEPAGE_VAR_URL_PDF: https://pdf.${DOMAIN}
       HOMEPAGE_VAR_URL_BICHON: https://${BICHON_SUBDOMAIN:-bichon}.${DOMAIN}
       HOMEPAGE_VAR_URL_NTFY: https://${NTFY_SUBDOMAIN:-ntfy}.${DOMAIN}

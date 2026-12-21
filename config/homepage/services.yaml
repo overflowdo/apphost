@@ -89,14 +89,6 @@
         siteMonitor: http://opencloud:9200
 
 - Dokumente:
-    - Paperless-NGX:
-        icon: paperless-ngx.png
-        href: "{{HOMEPAGE_VAR_URL_PAPERLESS}}"
-        description: Dokumentenarchiv (schläft bei Nichtnutzung)
-        # Kein siteMonitor: schläft bei Nichtnutzung (Sablier). Der Monitor
-        # geht direkt an den Container, nicht über Traefik – er würde den
-        # Dienst also nicht wecken, sondern nur einen roten Punkt zeigen.
-        # Ein Klick auf die Kachel weckt ihn.
     - PDF-Tools:
         icon: bentopdf.png
         href: "{{HOMEPAGE_VAR_URL_PDF}}"

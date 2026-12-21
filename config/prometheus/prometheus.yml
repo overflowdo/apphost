@@ -53,13 +53,11 @@ scrape_configs:
     static_configs:
       - targets: ["172.17.0.1:9323"] # Docker Daemon Metrics
     metrics_path: /metrics
-  # Valkey – je ein redis_exporter pro Instanz (immich + paperless)
+  # Valkey – je ein redis_exporter für Immich
   - job_name: "redis"
     static_configs:
       - targets: ["immich-redis-exporter:9121"]
         labels: {valkey_instance: "immich"}
-      - targets: ["paperless-redis-exporter:9121"]
-        labels: {valkey_instance: "paperless"}
   # Immich – API-Worker (8081) und Microservices-Worker (8082)
   # Aktiviert über IMMICH_TELEMETRY_INCLUDE=all am immich-server.
   - job_name: "immich"

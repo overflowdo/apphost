@@ -55,20 +55,6 @@ http:
           blocking:
             timeout: 25s
 
-    # Paperless – Gruppe umfasst Paperless und sein Valkey.
-    sablier-paperless:
-      plugin:
-        sablier:
-          sablierUrl: http://sablier:10000
-          group: paperless
-          sessionDuration: 30m
-          dialTimeout: 2s
-          dynamic:
-            displayName: Paperless wird gestartet
-            refreshFrequency: 3s
-          blocking:
-            timeout: 25s
-
     # Grafana – Single-Page-App; dank Auto-Modus bekommen ihre API-Aufrufe aus
     # einem offenen Tab keine Warteseite, sondern warten auf den Start.
     sablier-grafana:

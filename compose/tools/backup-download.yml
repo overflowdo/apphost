@@ -27,7 +27,6 @@ services:
       # selbst einen Ordner erzeugen (der gehörte sonst dem falschen Nutzer und
       # könnte den eigentlichen Dienst am Schreiben hindern).
       - /mnt/media/immich:/data/fotos:ro
-      - /mnt/media/paperless:/data/dokumente:ro
       - /mnt/media/opencloud:/data/cloud:ro
       - /mnt/media/radicale:/data/kalender:ro
     environment:
@@ -37,7 +36,7 @@ services:
     security_opt: ['no-new-privileges:true']
     # DAC_READ_SEARCH ist die einzige Fähigkeit: Lesen trotz fremder
     # Eigentümer. Die Ordner gehören unter userns-remap verschiedenen
-    # Container-UIDs (Immich/Paperless 0, OpenCloud 1000, Radicale 2999, Modus
+    # Container-UIDs (Immich 0, OpenCloud 1000, Radicale 2999, Modus
     # 0770, siehe nixos/modules/media-dirs.nix). Im User-Namespace wirkt die
     # Fähigkeit nur auf Dateien, deren UID dort abgebildet ist – also genau auf
     # die Container-Daten, nicht auf echte Host-Dateien. Schreiben verhindern

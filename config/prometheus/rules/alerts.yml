@@ -21,7 +21,7 @@ groups:
           summary: "Wenig RAM verfügbar ({{ $labels.instance }})"
           description: "Nur {{ printf \"%.2f\" $value }}% RAM verfügbar"
       # /mnt/media hatte gar keinen Alert – dort liegen Immich-Fotos,
-      # Paperless-Dokumente, OpenCloud-Dateien und Radicale-Kalender. Läuft die
+      # OpenCloud-Dateien und Radicale-Kalender. Läuft die
       # Platte voll, fällt das sonst erst durch scheiternde Uploads auf.
       - alert: MediaDiskSpaceLow
         expr: (node_filesystem_avail_bytes{mountpoint="/mnt/media"} / node_filesystem_size_bytes{mountpoint="/mnt/media"}) * 100 < 15
@@ -30,7 +30,7 @@ groups:
           severity: warning
         annotations:
           summary: "Wenig Platz auf der Datenplatte /mnt/media"
-          description: "{{ printf \"%.2f\" $value }}% frei – betrifft Immich, Paperless, OpenCloud und Radicale."
+          description: "{{ printf \"%.2f\" $value }}% frei – betrifft Immich, OpenCloud und Radicale."
       - alert: MediaDiskSpaceCritical
         expr: (node_filesystem_avail_bytes{mountpoint="/mnt/media"} / node_filesystem_size_bytes{mountpoint="/mnt/media"}) * 100 < 5
         for: 1m
@@ -300,14 +300,6 @@ groups:
           container: "openspeedtest"
         annotations:
           summary: "Container läuft nicht: openspeedtest"
-      - alert: ContainerDown_paperless_redis_exporter
-        expr: absent(container_last_seen{name="paperless-redis-exporter"})
-        for: 3m
-        labels:
-          severity: critical
-          container: "paperless-redis-exporter"
-        annotations:
-          summary: "Container läuft nicht: paperless-redis-exporter"
       - alert: ContainerDown_prometheus
         expr: absent(container_last_seen{name="prometheus"})
         for: 3m

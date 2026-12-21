@@ -57,7 +57,7 @@ fi
 if [[ -d /mnt/media ]] && ! mountpoint -q /mnt/media 2>/dev/null; then
     echo "FEHLER: /mnt/media ist nicht gemountet." >&2
     cat >&2 <<'HINWEIS'
-Damit landen Immich-Fotos, Paperless-Dokumente und OpenCloud-Dateien auf der
+Damit landen Immich-Fotos und OpenCloud-Dateien auf der
 Systemplatte statt auf der Bulk-Platte – und zwar unbemerkt, weil die Dienste
 einfach in das leere Verzeichnis schreiben. Der Mount ist in
 nixos/modules/media-disk.nix deklariert (nofail), das System bootet also auch
@@ -77,11 +77,9 @@ if [[ -d /mnt/media ]]; then
     base="$(awk -F: '$1=="dockremap"{print $2}' /etc/subuid 2>/dev/null | head -1)"
     if [[ -n "${base:-}" ]]; then
         # "<dienst>:<erlaubte Offsets, durch Komma>" – Ableitung wie in
-        # nixos/modules/media-dirs.nix. paperless darf BEIDES sein: die Unit
-        # setzt Basis+0, der Entrypoint chownt beim ersten Start selbst auf
-        # Container-UID 1000 (= Basis+1000). Beides ist ein gesunder Zustand.
+        # nixos/modules/media-dirs.nix.
         falsch=()
-        for eintrag in "immich:0" "paperless:0,1000" "opencloud:1000" "radicale:2999"; do
+        for eintrag in "immich:0" "opencloud:1000" "radicale:2999"; do
             svc="${eintrag%%:*}"; offsets="${eintrag##*:}"
             dir="/mnt/media/$svc"
             [[ -d "$dir" ]] || continue
@@ -115,7 +113,7 @@ fi
 # Host, wo es dann liegen bleibt.
 #
 # Passiert ist das mit /var/lib/apphost-ca/ca-bundle.crt. Folge: grafana,
-# paperless und collaboration bekamen ein Verzeichnis als Zertifikatsbündel
+# paperless (inzwischen entfernt) und collaboration bekamen ein Verzeichnis als Zertifikatsbündel
 # untergeschoben. Der einzige Hinweis war eine Warnung im Minutentakt
 #   tls: failed to verify certificate: x509: certificate signed by unknown
 #   authority
@@ -136,14 +134,14 @@ if [[ ${#ca_kaputt[@]} -gt 0 ]]; then
     echo "FEHLER: Docker hat aus diesen CA-Dateien Verzeichnisse gemacht:" >&2
     printf '  %s\n' "${ca_kaputt[@]}" >&2
     cat >&2 <<'HINWEIS'
-Betroffene Container prüfen TLS damit nicht mehr (Grafana, Paperless,
+Betroffene Container prüfen TLS damit nicht mehr (Grafana,
 collaboration). So geradeziehen:
 
-  docker compose stop grafana paperless collaboration
+  docker compose stop grafana collaboration
   sudo rmdir /var/lib/apphost-ca/ca-bundle.crt /var/lib/apphost-ca/local-ca.crt 2>/dev/null
   sudo systemctl restart apphost-local-ca.service
   ls -l /var/lib/apphost-ca/          # müssen jetzt Dateien sein
-  docker compose rm -sf grafana paperless collaboration
+  docker compose rm -sf grafana collaboration
   up
 HINWEIS
     exit 1
@@ -156,7 +154,6 @@ SECRETS=(
     "secrets/authelia_oidc_jwks.pem:update-secrets-authelia.sh"
     "secrets/authelia_users.yml:update-secrets-authelia.sh"
     "secrets/oidc-grafana.env:update-secrets-authelia.sh"
-    "secrets/oidc-paperless.env:update-secrets-authelia.sh"
     "secrets/oidc-vaultwarden.env:update-secrets-authelia.sh"
     "secrets/ntfy.env:update-secrets-ntfy.sh"
     "secrets/alertmanager_ntfy_password:update-secrets-ntfy.sh"
