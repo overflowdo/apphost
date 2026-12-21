@@ -13,8 +13,6 @@
 #                (opencloudeu/opencloud-rolling läuft NICHT als root; als Basis+0
 #                 hätte der Prozess bei 0770 keinerlei Zugriff -> NATS/JetStream
 #                 kann seinen Store nicht anlegen und OpenCloud crash-loopt)
-#   - paperless: Entrypoint chownt selbst auf UID 1000 (läuft als root an)
-#                -> Host-Owner = Basis+0 genügt
 #   - jellyfin : liest nur (read-only); befüllt wird von apphost
 #                -> Owner apphost, world-readable
 set -euo pipefail
@@ -45,8 +43,7 @@ echo "dockremap-Basis: $REMAP_BASE"
 
 # Dienste, die im Container als root starten -> Owner = remapped root (Basis).
 #   immich   : Prozess bleibt root
-#   paperless: startet als root, chownt intern selbst auf UID 1000
-for svc in immich paperless; do
+for svc in immich; do
     dir="$MEDIA_ROOT/$svc"
     mkdir -p "$dir"
     chown "$REMAP_BASE:$REMAP_BASE" "$dir"

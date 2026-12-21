@@ -11,7 +11,7 @@
 #
 # Ownership-Logik (Container-UID + dockremap-Basis; die Basis definiert
 # ../lib/userns.nix, zur Laufzeit gilt der Wert aus /etc/subuid):
-#   immich, paperless -> Basis+0     (Container laufen als root)
+#   immich            -> Basis+0     (Container läuft als root)
 #   opencloud         -> Basis+1000  (Container-UID 1000; sonst kein JetStream-Store)
 #   radicale          -> Basis+2999  (Dienst-UID 2999; Container macht chown -R /data)
 #   jellyfin          -> apphost:users, read-only (apphost befüllt, Container liest)
@@ -54,9 +54,8 @@ in
         echo "  $1 -> $2:$2 ($3)"
       }
 
-      # Container laufen als root -> Owner = Basis+0
+      # Container läuft als root -> Owner = Basis+0
       own "$MEDIA/immich"    "$BASE"            0770
-      own "$MEDIA/paperless" "$BASE"            0770
       # OpenCloud läuft als Container-UID 1000 -> Basis+1000
       own "$MEDIA/opencloud" "$((BASE + 1000))" 0770
       # Radicale-Dienst-UID 2999 -> Basis+2999

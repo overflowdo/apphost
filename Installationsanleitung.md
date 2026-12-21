@@ -161,7 +161,7 @@ Standardeinstellungen beibehalten. Auf **Finish** klicken.
 
 ### Datenplatte für Fotos, Dokumente und Dateien
 
-Der Stack erwartet **zusätzlich zur Systemplatte** einen zweiten Datenträger, der nach `/mnt/media` gemountet wird. Dort liegen die eigentlichen Nutzdaten: Immich-Fotos, Paperless-Dokumente, OpenCloud-Dateien und die Radicale-Kalender. `nixos/modules/media-disk.nix` mountet ihn fest über
+Der Stack erwartet **zusätzlich zur Systemplatte** einen zweiten Datenträger, der nach `/mnt/media` gemountet wird. Dort liegen die eigentlichen Nutzdaten: Immich-Fotos, OpenCloud-Dateien und die Radicale-Kalender. `nixos/modules/media-disk.nix` mountet ihn fest über
 
 ```
 /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1
@@ -375,15 +375,14 @@ Der Token wird im nächsten Schritt als `CF_DNS_API_TOKEN` in die `.env`-Datei e
 
 Der Cloudflare-Token ist optional. Ohne ihn läuft der Stack rein lokal: `apphost-local-ca.service` erzeugt eine eigene CA, Traefik liefert deren Zertifikat aus, und die OIDC-Backends vertrauen ihr über gemountete Zertifikatsdateien.
 
-Trägt man später Domain und Token in die `.env` ein, holt Traefik beim nächsten Start echte Zertifikate. Damit dabei auch die **Server-zu-Server**-Aufrufe (OIDC-Token/Userinfo von Grafana, Immich und Paperless gegen Authelia) weiter funktionieren, bekommen Paperless und Grafana nicht mehr die lokale CA allein gemountet, sondern `ca-bundle.crt` — die System-CAs **plus** die lokale CA:
+Trägt man später Domain und Token in die `.env` ein, holt Traefik beim nächsten Start echte Zertifikate. Damit dabei auch die **Server-zu-Server**-Aufrufe (OIDC-Token/Userinfo von Grafana und Immich gegen Authelia) weiter funktionieren, bekommt Grafana nicht mehr die lokale CA allein gemountet, sondern `ca-bundle.crt` — die System-CAs **plus** die lokale CA:
 
 | Dienst | Variable | Verhalten |
 | --- | --- | --- |
 | Immich | `NODE_EXTRA_CA_CERTS` | **ergänzt** den Truststore |
-| Paperless | `REQUESTS_CA_BUNDLE` | **ersetzt** den Truststore → braucht das Bundle |
 | Grafana | `GF_AUTH_GENERIC_OAUTH_TLS_CLIENT_CA` | **ersetzt** den Truststore → braucht das Bundle |
 
-Ohne das Bundle würde der Token-Call bei Paperless und Grafana in dem Moment brechen, in dem Traefik ein Let's-Encrypt-Zertifikat ausliefert — die Dienste würden dann nur noch der lokalen CA vertrauen. Das Bundle erzeugt `apphost-local-ca.service` bei jedem Boot neu, damit Aktualisierungen der System-CAs mitkommen.
+Ohne das Bundle würde der Token-Call bei Grafana in dem Moment brechen, in dem Traefik ein Let's-Encrypt-Zertifikat ausliefert — Grafana würde dann nur noch der lokalen CA vertrauen. Das Bundle erzeugt `apphost-local-ca.service` bei jedem Boot neu, damit Aktualisierungen der System-CAs mitkommen.
 
 Nach dem Eintragen von Domain und Token also:
 
@@ -412,7 +411,7 @@ Vaultwarden /admin-Token (leer = zufällig):
 ```
 
 > [!NOTE]
-> **Für die Dienste, in die du dich selbst einloggst** (Authelia, ntfy, OpenCloud, Grafana, Radicale, Vaultwarden), kannst du direkt ein eigenes, merkbares Passwort vergeben – oder **Enter drücken für ein zufälliges** (empfehlenswert für alles, was du nicht am Handy tippst). Rein interne Secrets (DB, JWT, Paperless, Collabora …) werden immer automatisch generiert. Alle Werte lassen sich jederzeit nachträglich in `/opt/monorepo/.env` ändern, siehe [Abschnitt 11](#11-passwörter-ändern).
+> **Für die Dienste, in die du dich selbst einloggst** (Authelia, ntfy, OpenCloud, Grafana, Radicale, Vaultwarden), kannst du direkt ein eigenes, merkbares Passwort vergeben – oder **Enter drücken für ein zufälliges** (empfehlenswert für alles, was du nicht am Handy tippst). Rein interne Secrets (DB, JWT, Collabora …) werden immer automatisch generiert. Alle Werte lassen sich jederzeit nachträglich in `/opt/monorepo/.env` ändern, siehe [Abschnitt 11](#11-passwörter-ändern).
 
 Anschließend generiert das Skript die Secrets für Authelia und Ntfy und startet automatisch neu.
 
@@ -470,7 +469,7 @@ up          # bzw. bash scripts/stack-up.sh
 > falsch: das Verzeichnis `apphost/` stammt aus der Monorepo-Zeit und existiert
 > nicht mehr (der Befehl bricht mit „No such file or directory“ ab), und
 > `docker compose up -d` startet **alle** Container gleichzeitig. Beim Erststart
-> schreiben Immich, OpenCloud und Paperless dann zusammen auf die USB-Platte und
+> schreiben Immich und OpenCloud dann zusammen auf die USB-Platte und
 > haben Host und VM zum Absturz gebracht – genau dagegen ist
 > `scripts/stack-up.sh` (Alias `up`) gebaut, das gestaffelt hochfährt.
 
@@ -504,10 +503,10 @@ up          # bzw. bash scripts/stack-up.sh
    grep AUTHELIA_OIDC_IMMICH_SECRET secrets/oidc-immich.env
    ```
 
-3. **Grafana und Paperless neu starten**, damit sie die (neu generierten) OIDC-Secrets übernehmen:
+3. **Grafana neu starten**, damit sie die (neu generierten) OIDC-Secrets übernehmen:
 
    ```bash
-   docker compose up -d grafana paperless
+   docker compose up -d grafana
    ```
 
 4. **Forgejo OIDC:** `forgejo-init` richtet den OIDC-Client beim ersten `docker compose up` automatisch ein. Bei Bedarf (z. B. nach einer Secret-Rotation) manuell erneut ausführen:
@@ -607,7 +606,7 @@ Das `JWT_SECRET`, mit dem Lyftr Anmeldungen signiert, erzeugt `up` beim ersten S
 
 **Android-App:** APK von der [Release-Seite](https://github.com/Cawlumm/lyftr/releases) installieren und als Server `https://lyftr.${DOMAIN}` eintragen. Mit der lokalen CA statt Let's Encrypt muss das CA-Zertifikat auf dem Handy installiert sein (Download unter `https://ca.${DOMAIN}`). Eine iOS-App gibt es noch nicht; im Browser auf dem iPhone funktioniert die Web-App.
 
-**Schlafen:** Lyftr schläft wie Immich und Paperless, solange es niemand benutzt (Gruppe `lyftr`, 30 Minuten, siehe [Kapitel 16](#16-schlafende-dienste-sablier)). Die Go-API ist in wenigen Sekunden wach. Im Gym Mode speichert jeder Satz sofort, das hält Lyftr während des Trainings wach.
+**Schlafen:** Lyftr schläft wie Immich und Jellyfin, solange es niemand benutzt (Gruppe `lyftr`, 30 Minuten, siehe [Kapitel 16](#16-schlafende-dienste-sablier)). Die Go-API ist in wenigen Sekunden wach. Im Gym Mode speichert jeder Satz sofort, das hält Lyftr während des Trainings wach.
 
 **Daten und Backup:** Alles liegt in einer SQLite-Datei (`lyftr.db` im Volume `apphost_lyftr_data`). `backup-db` sichert sie jede Nacht mit, das Volume selbst geht ins Medien-Backup. Zurückspielen: `restore-db lyftr`. Zusätzlich kann man in Lyftr unter **Settings > Import & export** alles als JSON oder die Trainings als CSV exportieren.
 
@@ -659,7 +658,7 @@ Für häufige Verwaltungsaufgaben sind Shell-Aliase definiert, die nach dem Logi
 
 | Alias           | Beschreibung                                                        |
 | --------------- | ------------------------------------------------------------------- |
-| `up`            | Stack **gestaffelt** starten: erzeugt fehlende Secrets und fährt die USB-/RAM-schweren Dienste nacheinander hoch (`scripts/stack-up.sh`). Schlafende Dienste (Immich, Paperless, Jellyfin, Grafana, Lyftr) werden nur angelegt, siehe [Kapitel 16](#16-schlafende-dienste-sablier) |
+| `up`            | Stack **gestaffelt** starten: erzeugt fehlende Secrets und fährt die USB-/RAM-schweren Dienste nacheinander hoch (`scripts/stack-up.sh`). Schlafende Dienste (Immich, Jellyfin, Grafana, Lyftr) werden nur angelegt, siehe [Kapitel 16](#16-schlafende-dienste-sablier) |
 | `up-all`        | Alle Container **auf einmal** starten – erzeugt vorher ebenfalls fehlende Secrets (`scripts/ensure-secrets.sh`), dann `docker compose up -d`. Notnagel |
 | `down`          | Alle Container stoppen                                              |
 | `logs`          | Log-Stream aller Container (`docker compose logs -f`)               |
@@ -686,7 +685,7 @@ Einzelheiten zur Einrichtung stehen in [`proxmox/README.md`](proxmox/README.md).
 Nach dem Mergen eines RenovateBot-PRs genügt `up`, um die aktualisierten Images zu ziehen und die Container neu zu starten.
 
 > [!NOTE]
-> `up` ist bewusst gestaffelt (nicht `docker compose up -d`), damit Immich/OpenCloud/Paperless nicht gleichzeitig auf die USB-Platte schreiben und den Host überlasten. Für einen schnellen „alles auf einmal"-Start gibt es `up-all`.
+> `up` ist bewusst gestaffelt (nicht `docker compose up -d`), damit Immich und OpenCloud nicht gleichzeitig auf die USB-Platte schreiben und den Host überlasten. Für einen schnellen „alles auf einmal"-Start gibt es `up-all`.
 
 ---
 
@@ -768,7 +767,7 @@ RenovateBot überwacht kontinuierlich das Repository und erkennt neue Versionen 
 > | --- | --- |
 > | Digest-Pins unpinned Images (`pinDigest`, `digest`) | automatisch gemergt, gesammelt in einem PR |
 > | Patch-Updates zustandsloser Dienste (node-exporter, cAdvisor, redis_exporter, Alloy, nginx-unprivileged, openspeedtest, BentoPDF, homepage, socket-proxy) | automatisch gemergt nach 3 Tagen Reifezeit |
-> | Alles mit Datenbank oder Migration (Immich, Paperless, OpenCloud, Authelia, Vaultwarden, Grafana, …) | bleibt manuell |
+> | Alles mit Datenbank oder Migration (Immich, OpenCloud, Authelia, Vaultwarden, Grafana, …) | bleibt manuell |
 >
 > Die Trennlinie ist der Zustand: Dienste ohne eigene Daten lassen sich mit einem Tag zurück zurückrollen, alles andere nicht.
 
@@ -783,7 +782,7 @@ Damit die komplette `apphost`-VM im Notfall wiederhergestellt werden kann, sollt
 > `qm set 100 -scsi1 /dev/disk/by-id/…` als physisches Gerät durchgereicht, und
 > vzdump kann ausschließlich Volumes sichern, die auf einem PVE-Storage liegen –
 > ein durchgereichtes Rohgerät wird übersprungen. Ohne eine zweite Vorkehrung
-> lägen also **Immich-Fotos, Paperless-Dokumente, OpenCloud-Dateien und
+> lägen also **Immich-Fotos, OpenCloud-Dateien und
 > Radicale-Kalender auf genau einem Datenträger ohne jede Kopie**.
 >
 > Dafür gibt es das kalte Backup auf Wechselplatten: zwei USB-Platten im
@@ -796,7 +795,7 @@ Damit die komplette `apphost`-VM im Notfall wiederhergestellt werden kann, sollt
 
 Auf `https://backup.<domain>` gibt es unter **Dateien herunterladen** einen
 Link, der alle Nutzdateien als ein ZIP direkt auf das aktuelle Gerät lädt:
-Fotos (Immich), Dokumente (Paperless), Cloud-Dateien (OpenCloud) und Kalender
+Fotos (Immich), Cloud-Dateien (OpenCloud) und Kalender
 und Kontakte (Radicale). Jellyfin ist nicht dabei und für den Dienst gar nicht
 sichtbar. Bereiche lassen sich einzeln abwählen, die Seite zeigt die Größe
 vorher an.
@@ -816,7 +815,7 @@ Dienst: `compose/tools/backup-download.yml`, Code:
 
 ### Datenbank-Dumps (läuft automatisch)
 
-Ein VM-Snapshot ist **crash-konsistent**: Er hält den Zustand der Blockgeräte fest, nicht den der Anwendungen. Für die Postgres-Datenbank von Immich und die SQLite-Datenbanken von Authelia, Grafana, Vaultwarden, Paperless, Grocy, ntfy und Lyftr heißt das, dass der Snapshot eine Datei mitten in einer Transaktion erwischen kann – beim Zurückspielen ist das im besten Fall eine Recovery, im schlechtesten eine korrupte Datei.
+Ein VM-Snapshot ist **crash-konsistent**: Er hält den Zustand der Blockgeräte fest, nicht den der Anwendungen. Für die Postgres-Datenbank von Immich und die SQLite-Datenbanken von Authelia, Grafana, Vaultwarden, Grocy, ntfy und Lyftr heißt das, dass der Snapshot eine Datei mitten in einer Transaktion erwischen kann – beim Zurückspielen ist das im besten Fall eine Recovery, im schlechtesten eine korrupte Datei.
 
 Deshalb legt der systemd-Timer `apphost-db-backup` täglich um **02:30** saubere Dumps unter `/var/backups/apphost` ab (`pg_dumpall` für Postgres, die SQLite-Online-Backup-API für den Rest). Die liegen dort als normale Dateien und werden vom Proxmox-Snapshot einfach mitgesichert. Aufbewahrt werden 14 Tage. Jeder SQLite-Dump wird direkt nach dem Schreiben mit `PRAGMA quick_check` gegengeprüft – ein unbrauchbares Backup soll dort auffallen und nicht erst beim Restore.
 
@@ -833,7 +832,7 @@ ls -lh /var/backups/apphost                 # vorhandene Dumps
 ```
 
 > [!NOTE]
-> **Backups, die den Host verlassen**, brauchen eine eigene Verschlüsselung: die Paperless-Datenbank enthält alle Dokument-Metadaten im Klartext, und die Schlüssel für die verschlüsselten Teile (Authelia-TOTP-Secrets, Grafana-Datasource-Secrets) liegen in derselben `.env` auf derselben Platte. Dafür `BACKUP_AGE_RECIPIENT` in der `.env` auf einen age-Public-Key setzen – dann wird jeder Dump zusätzlich mit `age` verschlüsselt und das Klartext-Original entfernt.
+> **Backups, die den Host verlassen**, brauchen eine eigene Verschlüsselung: die Dumps enthalten Nutzerdaten im Klartext, und die Schlüssel für die verschlüsselten Teile (Authelia-TOTP-Secrets, Grafana-Datasource-Secrets) liegen in derselben `.env` auf derselben Platte. Dafür `BACKUP_AGE_RECIPIENT` in der `.env` auf einen age-Public-Key setzen – dann wird jeder Dump zusätzlich mit `age` verschlüsselt und das Klartext-Original entfernt.
 >
 > ```bash
 > age-keygen -o ~/apphost-backup.key          # Schlüsselpaar (Public Key wird ausgegeben)
@@ -903,7 +902,6 @@ Die Hardware reicht nicht, um alle Dienste dauerhaft laufen zu lassen. Deshalb *
 | ----------- | ------------------------------------------------------------- | ------------------------- | ------------------------ |
 | `immich`    | immich-server, immich-ml, immich-postgres, immich-redis       | 30 min                    | ca. 7,25 GB              |
 | `jellyfin`  | jellyfin                                                      | 30 min                    | 4 GB                     |
-| `paperless` | paperless, paperless-redis                                    | 30 min                    | ca. 2,1 GB               |
 | `grafana`   | grafana                                                       | 15 min                    | 512 MB                   |
 | `collabora` | collabora (Office-Editor in OpenCloud)                        | 15 min, solange kein Dokument offen ist | 2 GB       |
 | `lyftr`     | lyftr, lyftr-web (Trainingstagebuch)                          | 30 min                    | 320 MB                   |
@@ -932,7 +930,7 @@ Danach in OpenCloud ein Dokument öffnen: Es erscheint kurz „Office wird gesta
 1. **Einschlafen:** Gibt es für eine Gruppe die oben genannte Zeit keine Anfrage über Traefik, stoppt Sablier alle Container der Gruppe. Ihr RAM ist frei.
 2. **Aufwecken:** Ruft jemand z. B. `https://photos.<domain>` auf, fragt Traefik bei Sablier nach. Sablier startet die Gruppe (zuerst die `depends_on`-Abhängigkeiten, z. B. Postgres vor Immich) und wartet, bis die Container `healthy` sind.
    - **Browser** sehen in der Zeit eine Warteseite, die sich selbst neu lädt.
-   - **Apps** (Immich-/Jellyfin-App, Paperless-Apps) und Anfragen aus einer schon offenen Seite werden bis zu 25 s festgehalten. Dauert der Start länger, bekommen sie einen 504 und versuchen es von selbst erneut – der Start läuft im Hintergrund weiter.
+   - **Apps** (Immich-/Jellyfin-App) und Anfragen aus einer schon offenen Seite werden bis zu 25 s festgehalten. Dauert der Start länger, bekommen sie einen 504 und versuchen es von selbst erneut – der Start läuft im Hintergrund weiter.
 3. **Wach bleiben:** Jede Anfrage verlängert die Zeit. Ein laufender Film hält Jellyfin wach, weil der Player alle paar Sekunden den Fortschritt meldet.
 
 Erst durch Authelia bzw. das Rate-Limit, dann Sablier: Anfragen, die ohnehin abgewiesen würden, wecken nichts auf.
@@ -940,11 +938,11 @@ Erst durch Authelia bzw. das Rate-Limit, dann Sablier: Anfragen, die ohnehin abg
 ### Was sich im Betrieb ändert
 
 - **`up`** legt die schlafenden Dienste nur an (`docker compose create`), startet sie aber nicht. Der Stack fährt damit deutlich schneller und mit viel weniger RAM hoch. `up-all` startet sie mit – Sablier legt sie nach 30 Minuten ohne Anfrage wieder schlafen. Das gilt auch für jeden anderen Start von außen (Neustart des Hosts, `docker start …`).
-- **Erster Aufruf dauert länger:** Jellyfin und Paperless brauchen typischerweise 20–60 s, Immich (vier Container, Postgres) eher 30–90 s.
-- **Hintergrundaufgaben laufen nur im Wachzustand:** Immichs nächtliche Jobs (Thumbnails, Gesichter, Smart Search), Paperless' Mail-Abruf und Consume-Ordner sowie Jellyfins geplante Bibliotheks-Scans laufen nur, wenn der Dienst gerade wach ist. Wer z. B. per Scanner in den Paperless-Consume-Ordner schreibt, sollte Paperless aus der Gruppe nehmen (siehe unten).
+- **Erster Aufruf dauert länger:** Jellyfin braucht typischerweise 20–60 s, Immich (vier Container, Postgres) eher 30–90 s.
+- **Hintergrundaufgaben laufen nur im Wachzustand:** Immichs nächtliche Jobs (Thumbnails, Gesichter, Smart Search) sowie Jellyfins geplante Bibliotheks-Scans laufen nur, wenn der Dienst gerade wach ist.
 - **Homepage:** Die Kacheln der schlafenden Dienste haben keinen Statuspunkt mehr – er wäre im Schlaf immer rot. Ein Klick auf die Kachel weckt den Dienst.
 - **Monitoring:** Für schlafende Container gibt es keinen `ContainerDown`-Alert (er wäre im Schlaf immer an). Stattdessen meldet `TargetDownWhileAwake`, wenn Immich oder Grafana **wach** sind, aber nicht antworten. Beim Aufwachen können kurz 504-Antworten auftauchen (`TraefikHighErrorRate`).
-- **Datenbank-Backup:** `backup-db` (02:30) weckt `immich-postgres` für den Dump selbst auf; Sablier legt es danach wieder schlafen. Die SQLite-Dumps (Paperless, Grafana, Lyftr) lesen direkt aus dem Volume und funktionieren auch im Schlaf.
+- **Datenbank-Backup:** `backup-db` (02:30) weckt `immich-postgres` für den Dump selbst auf; Sablier legt es danach wieder schlafen. Die SQLite-Dumps (Grafana, Lyftr) lesen direkt aus dem Volume und funktionieren auch im Schlaf.
 - **Restore:** `restore-db` für Immich verlangt ein laufendes `immich-postgres` – vorher `docker start immich-postgres`.
 
 ### Nützliche Befehle

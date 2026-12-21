@@ -41,7 +41,6 @@ SQLITE_DBS=(
     "authelia:authelia:apphost_authelia_data:db.sqlite3"
     "grafana:grafana:apphost_grafana_data:grafana.db"
     "vaultwarden:vaultwarden:apphost_vaultwarden_data:db.sqlite3"
-    "paperless:paperless:apphost_paperless_data:db.sqlite3"
     "grocy:grocy:apphost_grocy_config:data/grocy.db"
     "ntfy:ntfy:apphost_ntfy_data:users.db"
     "lyftr:lyftr:apphost_lyftr_data:lyftr.db"
@@ -51,7 +50,7 @@ PG_NAME="immich-postgres"
 # Restores aus sein, sonst laufen sie mitten in den psql-Lauf hinein.
 PG_DEPENDENTS=(immich-server immich-ml)
 
-KNOWN=(authelia grafana vaultwarden paperless grocy ntfy lyftr immich)
+KNOWN=(authelia grafana vaultwarden grocy ntfy lyftr immich)
 
 TARGETS=()
 while [[ $# -gt 0 ]]; do
@@ -232,7 +231,7 @@ restore_postgres() {
 for t in "${TARGETS[@]}"; do
     case "$t" in
         immich|immich-postgres)                       restore_postgres ;;
-        authelia|grafana|vaultwarden|paperless|grocy|ntfy|lyftr) restore_sqlite "$t" ;;
+        authelia|grafana|vaultwarden|grocy|ntfy|lyftr)           restore_sqlite "$t" ;;
         *) echo "  ! Unbekannter Dienst: $t (bekannt: ${KNOWN[*]})" >&2; fail=1 ;;
     esac
     echo
