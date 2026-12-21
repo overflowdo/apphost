@@ -81,7 +81,7 @@ echo "  $JELLY -> apphost:users (0755, read-only für Jellyfin)"
 
 echo
 # Gestaffelt starten (Alias `up`), nicht `docker compose up -d`: beim
-# gleichzeitigen Erststart schreiben Immich, OpenCloud und Paperless zusammen
+# gleichzeitigen Erststart schreiben Immich und OpenCloud zusammen
 # auf die USB-Platte und spiken den RAM - das hatte Host und VM gecrasht.
 echo "Fertig. Jetzt Stack starten:  cd /opt/monorepo && bash scripts/stack-up.sh   (Alias: up)"
 echo

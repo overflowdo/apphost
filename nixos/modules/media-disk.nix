@@ -2,7 +2,7 @@
 #
 # Bewusst als committed Modul (NICHT in der gitignore-ten hardware-configuration.nix),
 # damit eine Neuinstallation den Mount automatisch enthält und Immich/OpenCloud/
-# Paperless/Jellyfin ihre Bulk-Daten wiederfinden – ohne manuelles Nachtragen.
+# Radicale/Jellyfin ihre Bulk-Daten wiederfinden – ohne manuelles Nachtragen.
 #
 # device = der QEMU-Durchreich-Datenträger an scsi1 (`qm set 100 -scsi1 …`). Dieser
 # by-id-Pfad ist stabil, deterministisch (solange die Platte an scsi1 hängt) und

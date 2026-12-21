@@ -5,7 +5,7 @@
 # (Installationsanleitung, Kapitel "Proxmox-Backups"). Die sind crash-konsistent
 # – sie halten den Zustand der Blockgeräte fest, nicht den der Anwendungen. Für
 # Postgres (Immich) und die SQLite-Datenbanken (Authelia, Grafana, Vaultwarden,
-# Paperless) heißt das: der Snapshot kann eine Datei mitten in einer Transaktion
+# Grocy, ntfy, Lyftr) heißt das: der Snapshot kann eine Datei mitten in einer Transaktion
 # erwischen, inklusive halb geschriebenem WAL. Beim Zurückspielen ist das im
 # besten Fall eine Recovery, im schlechtesten eine korrupte Datei. Der
 # Unterschied zwischen "Backup vorhanden" und "Backup wiederherstellbar".
@@ -170,8 +170,8 @@ done
 # --- Optionale Verschlüsselung ---------------------------------------------
 # Auf der Platte reichen 0700/0600 zusammen mit der LUKS-Verschlüsselung des
 # Roots. Verlässt ein Backup aber das Haus (Proxmox-Storage auf einem NAS,
-# Kopie in die Cloud), braucht es eine eigene: die Paperless-DB enthält alle
-# Dokument-Metadaten im Klartext, und die Schlüssel für die verschlüsselten
+# Kopie in die Cloud), braucht es eine eigene: die Vaultwarden-DB enthält
+# Kontodaten und Metadaten im Klartext, und die Schlüssel für die verschlüsselten
 # Teile (AUTHELIA_STORAGE_ENCRYPTION_KEY, GF_SECURITY_SECRET_KEY) liegen in
 # derselben .env auf derselben Platte.
 # Setze BACKUP_AGE_RECIPIENT (age-Public-Key, z.B. age1ql3z...) in der .env,

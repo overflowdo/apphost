@@ -169,7 +169,7 @@ services:
       # TLS-Verifikation AN. Die beiden Schalter standen auf "true" und haben
       # die Prüfung komplett abgeschaltet – obwohl mit ca-bundle.crt genau
       # dafür ein Bundle existiert (System-CAs + lokale CA, erzeugt von
-      # nixos/modules/local-ca.nix; Grafana und Paperless nutzen es bereits).
+      # nixos/modules/local-ca.nix; Grafana nutzt es ebenfalls).
       # Der collaboration-Dienst spricht über HTTPS mit Collabora
       # (office.<domain>) und dem OpenCloud-Datagateway.
       COLLABORATION_APP_INSECURE: "false"

@@ -4,12 +4,12 @@
 #
 # Warum: im rein lokalen Betrieb (kein Let's Encrypt) liefert Traefik sonst nur ein
 # generisches self-signed Zertifikat, dem die OIDC-Backends (Grafana/Immich/
-# Paperless) beim Server-zu-Server-Token-Call NICHT vertrauen. Mit einer eigenen CA:
+# OpenCloud) beim Server-zu-Server-Token-Call NICHT vertrauen. Mit einer eigenen CA:
 #   - Traefik liefert ein von dieser CA signiertes Zertifikat aus
 #     (config/traefik/dynamic/tls.yml -> defaultCertificate, Mount /certs-local).
 #   - Die OIDC-Backends bekommen die CA gemountet und vertrauen ihr.
 #     ACHTUNG beim Mechanismus: NODE_EXTRA_CA_CERTS (Immich) ERGÄNZT den
-#     Truststore, REQUESTS_CA_BUNDLE (Paperless) und GF_..._TLS_CLIENT_CA
+#     Truststore, SSL_CERT_FILE (OpenCloud) und GF_..._TLS_CLIENT_CA
 #     (Grafana) ERSETZEN ihn. Für die beiden erzeugt dieses Modul deshalb
 #     zusätzlich ca-bundle.crt = System-CAs + lokale CA; sonst bricht deren
 #     Token-Call, sobald Traefik ein Let's-Encrypt-Zertifikat ausliefert.
@@ -114,7 +114,7 @@ in {
       fi
 
       # 3. Kombiniertes Bundle: System-CAs + lokale CA.
-      #    Grund: Optionen wie REQUESTS_CA_BUNDLE (Paperless) oder
+      #    Grund: Optionen wie SSL_CERT_FILE (OpenCloud) oder
       #    GF_AUTH_GENERIC_OAUTH_TLS_CLIENT_CA (Grafana) ERSETZEN den
       #    Truststore, sie ergänzen ihn nicht. Zeigen sie nur auf local-ca.crt,
       #    funktioniert der OIDC-Token-Call zwar im rein lokalen Betrieb, bricht
@@ -128,7 +128,7 @@ in {
       #    diese Datei existiert, legt Docker an der Stelle ein VERZEICHNIS an.
       #    Danach ist `mv -f datei verzeichnis` kein Fehler mehr – mv schiebt die
       #    Datei stillschweigend HINEIN. Das Bundle landete also in
-      #    ca-bundle.crt/ca-bundle.crt.tmp, während Grafana, Paperless und
+      #    ca-bundle.crt/ca-bundle.crt.tmp, während Grafana und
       #    collaboration weiterhin ein Verzeichnis als Truststore gemountet
       #    bekamen: TLS-Prüfung dauerhaft kaputt, ohne dass irgendetwas abstürzt.
       #    Deshalb hier wegräumen (Inhalt kann nur unser eigener Rest sein) und

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Startet den AppHost-Stack GESTAFFELT statt alles auf einmal.
 #
-# Warum: beim gleichzeitigen Erststart schreiben Immich, OpenCloud und Paperless
+# Warum: beim gleichzeitigen Erststart schreiben Immich und OpenCloud
 # zeitgleich auf die USB-Bulk-Platte und spiken den RAM – das hatte Host + VM
 # gecrasht. Dieses Skript bringt die Dienste in Phasen hoch und wartet nach jeder
 # Phase, bis die Container "healthy" (bzw. "running", wenn kein Healthcheck
@@ -88,7 +88,7 @@ phase() {
 # schläft nach Ablauf seiner Sitzung ein.
 #
 # Nebeneffekt, der hier den eigentlichen Unterschied macht: die schweren
-# Dienste (Immich, Paperless, Jellyfin) belasten beim Start des Stacks weder
+# Dienste (Immich, Jellyfin) belasten beim Start des Stacks weder
 # RAM noch USB-Platte.
 schlafend() {
     local title="$1"; shift

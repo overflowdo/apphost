@@ -391,6 +391,20 @@ sudo nixos-rebuild switch --flake path:/opt/monorepo#apphost   # Zertifikat + Bu
 up-all                                                         # Container mit neuen Werten neu erzeugen
 ```
 
+#### Zertifikat oder CA erneuern
+
+Ohne echte Domain stellt `apphost-local-ca.service` CA und Server-Zertifikat **einmal** aus und lässt sie danach stehen, auch bei `rebuild`. Neu erzeugen geht auf zwei Wegen, beide rufen `scripts/renew-local-ca.sh` auf:
+
+| Weg | Nur Server-Zertifikat | Komplett neue CA |
+| --- | --- | --- |
+| Browser: `https://ca.<domain>/renew/` (Authelia, zweiter Faktor) | Knopf „Server-Zertifikat neu ausstellen“ | Knopf „Neue CA erzeugen“ |
+| Terminal | `ca-neu` | `ca-neu --ca` |
+
+- **Nur Server-Zertifikat:** Geräte müssen nichts tun, die CA bleibt dieselbe. Das ist der Normalfall, z. B. wenn ein Browser das Zertifikat als abgelaufen meldet.
+- **Neue CA:** Danach muss die CA auf **allen** Geräten neu importiert werden (Download auf `https://ca.<domain>`). Nur nötig, wenn der CA-Schlüssel kompromittiert ist.
+
+Danach startet das Skript alle Container neu, die etwas aus `/var/lib/apphost-ca` einhängen (Einzeldatei-Mounts hängen am Inode, ohne Neustart sähen sie weiter die alte Datei). Der Knopf legt nur eine Datei an; die eigentliche Arbeit macht `apphost-local-ca-renew.service` auf dem Host (`nixos/modules/local-ca.nix`). Schlägt sie fehl, kommt eine Meldung über ntfy (`apphost-critical`).
+
 ### .env konfigurieren
 
 Nach Abschluss der Installation (NixOS, Secure Boot, Bootloader) fragt das Skript noch die restlichen Werte für die `.env`-Datei ab:
@@ -480,8 +494,12 @@ up          # bzw. bash scripts/stack-up.sh
 1. **Authelia deployen** (nur nötig, wenn Authelia-Secrets isoliert neu generiert wurden, nicht beim ersten Start):
 
    ```bash
-   docker compose up -d authelia
+   docker compose up -d --force-recreate authelia
    ```
+
+   > `--force-recreate`, weil Authelia seine Konfiguration nur beim Start
+   > liest und `configuration.yml` als Einzeldatei eingehängt ist: ein
+   > einfaches `up -d` sieht keine Änderung und lässt den Container laufen.
 
    > Hier stand `docker compose up -d authelia authelia-redis`. Einen Container
    > `authelia-redis` gibt es im Stack nicht – Authelia speichert seine Sitzungen
@@ -497,11 +515,19 @@ up          # bzw. bash scripts/stack-up.sh
    | Issuer URL    | `https://${AUTHELIA_SUBDOMAIN}.${DOMAIN}` |
    | Client ID     | `immich`                                  |
    | Client Secret | siehe unten                               |
+   | Scope         | `openid email profile`                    |
+   | Token Endpoint Auth Method | `client_secret_basic`        |
 
    ```bash
    # Client Secret anzeigen:
    grep AUTHELIA_OIDC_IMMICH_SECRET secrets/oidc-immich.env
    ```
+
+   > Immich schlägt `client_secret_post` vor. Authelia erwartet für den Client
+   > `immich` aber `client_secret_basic` (kein `token_endpoint_auth_method` in
+   > `config/authelia/configuration.yml`, also Authelias Standard). Bleibt das
+   > Feld auf `client_secret_post`, scheitert der Login nach dem Authelia-Schritt
+   > mit `invalid_client`.
 
 3. **Grafana und Vaultwarden neu starten**, damit sie die (neu generierten) OIDC-Secrets übernehmen:
 
@@ -512,12 +538,7 @@ up          # bzw. bash scripts/stack-up.sh
 4. **OpenCloud** meldet über Authelia an, eine eigene Anmeldeseite gibt es nicht mehr. Die vier Clients (Web, Desktop, Android, iOS) sind öffentliche Clients ohne Secret und stehen fest in `config/authelia/configuration.yml`, es ist also nichts einzutragen. Die Rolle kommt aus der Authelia-Gruppe (`config/opencloud/proxy.yaml`): `admins` wird Admin, `users` normaler Nutzer. Wer keine der beiden Gruppen hat, kommt nicht hinein. Konten legt OpenCloud beim ersten Login selbst an. Heißt ein Authelia-Nutzer so wie ein schon bestehendes OpenCloud-Konto (der Standard-Admin heißt bei beiden `admin`), landet er in diesem Konto und behält seine Dateien. Desktop- und Handy-Apps müssen nach der Umstellung einmal neu angemeldet werden.
 
    ```bash
-   docker compose up -d authelia opencloud collaboration
-   ```
-
-5. **Forgejo OIDC:** `forgejo-init` richtet den OIDC-Client beim ersten `docker compose up` automatisch ein. Bei Bedarf (z. B. nach einer Secret-Rotation) manuell erneut ausführen:
-   ```bash
-   docker compose run --rm forgejo-init
+   docker compose up -d --force-recreate authelia opencloud collaboration
    ```
 
 > [!NOTE]
@@ -535,6 +556,8 @@ Diese Adressen stehen in `config/authelia/configuration.yml` auf `two_factor` �
 | `vault.<domain>/admin` | Vaultwarden-Adminpanel (Konten, Einladungen, 2FA anderer Nutzer) |
 | `bichon.<domain>` | Mail-Archiv – die gesamte Korrespondenz im Volltext, auch die „Passwort zurücksetzen“-Mails aller anderen Dienste |
 | `vault.<domain>` (Anmeldung) | Vaultwarden-Tresor – Anmeldung nur noch über Authelia (OIDC), siehe [unten](#vaultwarden-anmeldung-über-authelia) |
+| `backup.<domain>/download/dateien.zip` | Alle Nutzdateien als ZIP, siehe [Kapitel 15](#alle-dateien-als-zip-herunterladen) |
+| `ca.<domain>/renew/` | Zertifikat bzw. CA neu erzeugen, siehe [unten](#zertifikat-oder-ca-erneuern) |
 
 Alle übrigen Dienste bleiben bei `one_factor`.
 
@@ -608,6 +631,8 @@ Produkte gruppieren (z. B. verschiedene Tomatensoßen) – kein Flag nötig, ein
 - **Produktgruppen** (Stammdaten) – reine Kategorie/Sortierung.
 - **Eltern-/Kind-Produkte** – „egal welche Sorte zählt als ein Bestand" mit kumuliertem Mindestbestand.
 
+**Barcode-Scanner (Kamera):** Der Scanner im Browser braucht die Kamera. Die übliche `security-headers`-Middleware sperrt sie (`Permissions-Policy: camera=()`), deshalb läuft Grocy über eine eigene Kette `grocy-chain` mit `grocy-headers` (identisch, nur `camera=(self)`, `config/traefik/dynamic/middlewares.yml`). Der Browser fragt dann beim ersten Scan nach der Kamera. Wer an `security-headers` etwas ändert, ändert `grocy-headers` mit.
+
 **Login:** Grocy nutzt echtes Single-Sign-on über Authelia (Reverse-Proxy-Auth, `config/grocy/config.php`) – **kein zweiter Login**. Der Authelia-Login (dein custom Passwort) ist die einzige Anmeldung; der übermittelte Nutzername (i. d. R. `admin`) wird auf den gleichnamigen Grocy-Nutzer abgebildet. Damit das sicher ist, entfernt die `authelia-chain` client-gesetzte `Remote-User`-Header, bevor Authelia den authentifizierten Wert setzt (`config/traefik/dynamic/middlewares.yml`).
 
 
@@ -637,7 +662,7 @@ Passwort vergessen (es gibt keinen Reset per Mail):
 docker compose exec lyftr ./lyftr-api reset-password du@example.com
 ```
 
-Grenzen: Ein Import einer Trainingshistorie, der länger als 30 Sekunden läuft, bricht am Schreib-Timeout von Traefik ab (`writeTimeout` in `config/traefik/traefik.template.yml`); in dem Fall die Datei in kleineren Teilen importieren.
+Lange Importe brechen nicht mehr am Proxy ab: Traefik hat keinen Schreib-Timeout mehr (`writeTimeout: "0s"` in `config/traefik/traefik.template.yml`, siehe [Timeouts am Reverse Proxy](#timeouts-am-reverse-proxy)). Gegen langsame Clients schützen weiter `readTimeout` (30 s) und `idleTimeout` (120 s).
 
 ---
 
@@ -686,6 +711,7 @@ Für häufige Verwaltungsaufgaben sind Shell-Aliase definiert, die nach dem Logi
 | `status`        | Docker-Daemon-Status und laufende Container (`docker ps`)           |
 | `secrets`       | Alle Passwörter/Tokens (aus `.env` + `secrets/`) an einem Ort anzeigen – inklusive Authelia-TOTP-QR-Code (`secrets --totp-neu` erzeugt ihn neu) |
 | `regen-secrets` | Alle Secrets neu generieren (nach Passwortänderungen in der `.env`) |
+| `ntfy`          | Alle ntfy-Themen mit Zweck, Priorität und Adresse auflisten (aus `config/ntfy/topics.conf`), siehe [unten](#push-benachrichtigungen-ntfy) |
 | `ca`            | Lokales CA-Zertifikat ausgeben (zum Import in Browser/Handy)         |
 | `ca-neu`        | Server-Zertifikat neu ausstellen; `ca-neu --ca` = komplett neue CA  |
 | `backup-db`     | Anwendungskonsistente Datenbank-Dumps nach `/var/backups/apphost` ziehen (läuft sonst täglich 02:30) |
@@ -707,6 +733,28 @@ Nach dem Mergen eines RenovateBot-PRs genügt `up`, um die aktualisierten Images
 
 > [!NOTE]
 > `up` ist bewusst gestaffelt (nicht `docker compose up -d`), damit Immich und OpenCloud nicht gleichzeitig auf die USB-Platte schreiben und den Host überlasten. Für einen schnellen „alles auf einmal"-Start gibt es `up-all`.
+
+### Push-Benachrichtigungen (ntfy)
+
+Alle Meldungen des Hosts gehen an ntfy auf `https://ntfy.<domain>` (Login `admin`, Passwort zeigt `secrets`). `ntfy` im Terminal listet alle Themen mit Zweck, Priorität und Adresse auf. Die Liste steht an genau einer Stelle, in `config/ntfy/topics.conf`; daraus baut `scripts/update-secrets-ntfy.sh` auch die Schreibrechte, und die CI prüft, dass jedes benutzte Thema dort steht.
+
+| Thema | Priorität | Absender |
+| --- | --- | --- |
+| `apphost-critical` | high | Alertmanager (`severity: critical`), `scripts/notify-failure.sh` (fehlgeschlagene systemd-Dienste) |
+| `apphost-critical` | default | `scripts/media-backup.sh` („Backup fertig“) |
+| `apphost-warnings` | default | Alertmanager (`severity: warning`), gebündelt |
+
+Am Handy: ntfy-App installieren, Server `https://ntfy.<domain>` mit Nutzer `admin` hinzufügen und die Themen abonnieren. Mit lokaler CA muss das CA-Zertifikat auf dem Handy installiert sein. Ein neues Thema: Zeile in `topics.conf`, Absender anpassen (Alertmanager-Receiver oder Skript), dann `regen-secrets` und `docker compose up -d --force-recreate ntfy alertmanager`.
+
+### Timeouts am Reverse Proxy
+
+`config/traefik/traefik.template.yml` setzt für `websecure`:
+
+| Timeout | Wert | Warum |
+| --- | --- | --- |
+| `readTimeout` | 30 s | Schutz gegen langsame Clients (Slowloris) beim Senden der Anfrage |
+| `writeTimeout` | 0 (aus) | Zählt für die **ganze** Antwort. Mit 30 s brach jeder längere Download ab (ZIP auf `backup.<domain>`, große Dateien aus OpenCloud oder Immich) |
+| `idleTimeout` | 120 s | Leerlauf zwischen Keep-Alive-Anfragen |
 
 ---
 

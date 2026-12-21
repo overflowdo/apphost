@@ -69,12 +69,12 @@ services:
       #     löst env_file clientseitig auf, die Werte stehen im Container-
       #     Objekt. Konkret: AUTHELIA_SESSION_SECRET und
       #     AUTHELIA_STORAGE_ENCRYPTION_KEY, Grafanas Admin-Passwort und
-      #     GF_SECURITY_SECRET_KEY, PAPERLESS_SECRET_KEY, Immichs DB-Passwort
+      #     GF_SECURITY_SECRET_KEY, Immichs DB-Passwort
       #     und JWT_SECRET, die OIDC-Client-Secrets, OpenCloud-/Collabora-/
       #     ntfy-Passwörter, Vaultwardens Token-Hash.
       #   GET /containers/{id}/archive  liest jede Datei aus jedem Container:
       #     secrets/authelia_oidc_jwks.pem (der RSA-Signierschlüssel – damit
-      #     lassen sich OIDC-Token für Grafana, Immich und Paperless fälschen),
+      #     lassen sich OIDC-Token für Grafana, Immich, OpenCloud und Vaultwarden fälschen),
       #     Vaultwardens db.sqlite3, Traefiks TLS-Key.
       #
       # Das ist keine offene Tür: es braucht erst eine RCE in einem Container,

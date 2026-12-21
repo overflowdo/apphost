@@ -27,6 +27,8 @@ Die vollständige Installations‑ und Betriebsanleitung liegt in **[Installatio
 | Kommunikation    | ntfy (Push), Bichon (Mail‑Archiv)                                      |
 | Tools            | Homepage (Dashboard), Vaultwarden, OpenSpeedTest, Radicale (CalDAV/CardDAV), Grocy, Lyftr (Trainingstagebuch) |
 
+Anmeldung: Fast alle Web‑Dienste liegen hinter Authelia. Grafana, Immich, OpenCloud und Vaultwarden melden per OIDC über Authelia an (Vaultwarden nur mit zweitem Faktor, ohne eigenen Passwort‑Login), Grocy per Reverse‑Proxy‑Header. Radicale (DAVx5) und ntfy (App) haben eigene Logins.
+
 ## Kurzüberblick Installation
 
 1. Proxmox‑Node bereitstellen und mit `scripts/proxmox-harden.sh` härten.
@@ -37,5 +39,9 @@ Die vollständige Installations‑ und Betriebsanleitung liegt in **[Installatio
    überlastet das den Host).
 
 Immich, Jellyfin, Grafana, Collabora und Lyftr schlafen, solange sie niemand benutzt, und werden beim ersten Aufruf über Traefik automatisch gestartet (Sablier) – siehe [Kapitel 16](Installationsanleitung.md#16-schlafende-dienste-sablier).
+
+Auf der VM listet `help` alle Verwaltungsbefehle, `secrets` alle Zugangsdaten und `ntfy` alle Push‑Themen ([`config/ntfy/topics.conf`](config/ntfy/topics.conf)).
+
+Hinweise für die Arbeit am Repo (auch für KI‑Assistenten) stehen in [`CLAUDE.md`](CLAUDE.md).
 
 Details, inklusive Betrieb und Wartung (Updates, Backups, AIDE, Renovate), siehe [Installationsanleitung.md](Installationsanleitung.md).
