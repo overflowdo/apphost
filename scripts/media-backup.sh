@@ -311,8 +311,10 @@ fi
 
 # --- Fertigmeldung ----------------------------------------------------------
 # Bewusst über notify-failure.sh's Gegenstück NICHT gelöst: eine Erfolgsmeldung
-# gehört nicht in eine OnFailure-Kette. Direkt an denselben ntfy-Topic, mit den
-# Zugangsdaten, die in der VM ohnehin liegen.
+# gehört nicht in eine OnFailure-Kette. Direkt an ntfy, mit den Zugangsdaten,
+# die in der VM ohnehin liegen – aber an apphost-info mit niedriger Priorität,
+# nicht an apphost-critical: so lässt sich in der App das Info-Thema leise
+# stellen, ohne echte Ausfälle zu verpassen (config/ntfy/topics.conf).
 PW_FILE="$ROOT_DIR/secrets/alertmanager_ntfy_password"
 DOMAIN="$(grep -m1 '^[[:space:]]*DOMAIN=' "$ROOT_DIR/.env" 2>/dev/null | cut -d= -f2- | tr -d "\"' \r")"
 NTFY_SUB="$(grep -m1 '^[[:space:]]*NTFY_SUBDOMAIN=' "$ROOT_DIR/.env" 2>/dev/null | cut -d= -f2- | tr -d "\"' \r")"
@@ -329,6 +331,7 @@ if [[ -n "$DOMAIN" && -f "$PW_FILE" ]]; then
     }
     NOTE_ARGS=(-fsS --max-time 20
         -H "Title: Backup fertig ($DATASTORE)"
+        -H "Priority: low"
         -H "Tags: floppy_disk"
         -d "Medien-Backup auf $DATASTORE abgeschlossen.
 Dauer: $(( DURATION / 3600 )) h $(( (DURATION % 3600) / 60 )) min
@@ -336,7 +339,7 @@ Platte belegt: $(st "$DATASTORE.used") von $(st "$DATASTORE.total") Bytes
 
 Der Host räumt jetzt noch auf (Prune/Verify/GC) und hängt die Platte aus.
 Abziehen, sobald PBS den Datastore ausgehängt hat.")
-    URL="https://${NTFY_SUB}.${DOMAIN}/apphost-critical"
+    URL="https://${NTFY_SUB}.${DOMAIN}/apphost-info"
     # Erst mit dem System-Truststore, dann mit der lokalen CA (--cacert ERSETZT
     # den Truststore, deshalb nicht fest verdrahtet – bei echter Domain mit
     # Let's-Encrypt-Zertifikat wäre das sonst der Bruch).
