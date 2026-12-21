@@ -503,10 +503,10 @@ up          # bzw. bash scripts/stack-up.sh
    grep AUTHELIA_OIDC_IMMICH_SECRET secrets/oidc-immich.env
    ```
 
-3. **Grafana neu starten**, damit sie die (neu generierten) OIDC-Secrets übernehmen:
+3. **Grafana und Vaultwarden neu starten**, damit sie die (neu generierten) OIDC-Secrets übernehmen:
 
    ```bash
-   docker compose up -d grafana
+   docker compose up -d grafana vaultwarden
    ```
 
 4. **OpenCloud** meldet über Authelia an, eine eigene Anmeldeseite gibt es nicht mehr. Die vier Clients (Web, Desktop, Android, iOS) sind öffentliche Clients ohne Secret und stehen fest in `config/authelia/configuration.yml`, es ist also nichts einzutragen. Die Rolle kommt aus der Authelia-Gruppe (`config/opencloud/proxy.yaml`): `admins` wird Admin, `users` normaler Nutzer. Wer keine der beiden Gruppen hat, kommt nicht hinein. Konten legt OpenCloud beim ersten Login selbst an. Heißt ein Authelia-Nutzer so wie ein schon bestehendes OpenCloud-Konto (der Standard-Admin heißt bei beiden `admin`), landet er in diesem Konto und behält seine Dateien. Desktop- und Handy-Apps müssen nach der Umstellung einmal neu angemeldet werden.
@@ -534,8 +534,9 @@ Diese Adressen stehen in `config/authelia/configuration.yml` auf `two_factor` �
 | `alertmanager.<domain>` | Alarme, Silences |
 | `vault.<domain>/admin` | Vaultwarden-Adminpanel (Konten, Einladungen, 2FA anderer Nutzer) |
 | `bichon.<domain>` | Mail-Archiv – die gesamte Korrespondenz im Volltext, auch die „Passwort zurücksetzen“-Mails aller anderen Dienste |
+| `vault.<domain>` (Anmeldung) | Vaultwarden-Tresor – Anmeldung nur noch über Authelia (OIDC), siehe [unten](#vaultwarden-anmeldung-über-authelia) |
 
-Der Vaultwarden-**Tresor** selbst bleibt davon unberührt – die Bitwarden-Clients können kein Browser-SSO. Alle übrigen Dienste bleiben bei `one_factor`.
+Alle übrigen Dienste bleiben bei `one_factor`.
 
 Beim **ersten** Aufruf einer dieser Adressen verlangt Authelia deshalb einen zweiten Faktor (TOTP-App oder WebAuthn/Passkey). Dafür gibt es drei Wege.
 
@@ -570,6 +571,20 @@ Reihenfolge: geschützte Adresse aufrufen, im Portal **Register device** klicken
 
 > [!NOTE]
 > Ohne diesen Schritt bleibt man vor einer Aufforderung stehen, die sich nicht erfüllen lässt. Wer keinen zweiten Faktor möchte, setzt die betroffenen Regeln in `config/authelia/configuration.yml` zurück auf `policy: one_factor` und startet Authelia neu (`docker compose up -d --force-recreate authelia`).
+
+### Vaultwarden: Anmeldung über Authelia
+
+Vaultwarden meldet über Authelia an (OIDC, Client `vaultwarden`, `two_factor`) und lässt **keinen** Login mehr nur mit E-Mail und Master-Passwort zu (`SSO_ONLY`). Damit ist der zweite Faktor für jedes Konto Pflicht, auch für die Apps. Das **Master-Passwort bleibt**: Es entschlüsselt den Tresor im Client, Authelia ersetzt nur die Anmeldung am Server.
+
+**So meldest du dich an:** In der Web-Oberfläche, der Browser-Erweiterung oder der App als Server `https://vault.<domain>` eintragen, dann **„Mit Single Sign-on anmelden“** (bzw. „Enterprise single sign-on“) wählen. Fragt der Client nach einer SSO-Kennung oder Organisation, irgendeinen Wert eintragen (z. B. `apphost`), Vaultwarden prüft ihn nicht. Es öffnet sich Authelia (Passwort, dann TOTP oder Passkey), danach das Master-Passwort. Entsperren eines bereits angemeldeten Clients geht weiter nur mit Master-Passwort, PIN oder Biometrie.
+
+**Bestehende Konten** werden beim ersten SSO-Login über die **E-Mail-Adresse** verknüpft. Sie muss in `secrets/authelia_users.yml` genau dieselbe sein wie die des Vaultwarden-Kontos (für den Admin: `AUTHELIA_ADMIN_EMAIL` in der `.env`). Passt sie nicht, legt Vaultwarden einen **neuen, leeren** Tresor an, statt den alten zu öffnen. Dann den leeren Tresor im `/admin`-Panel löschen, die Adresse angleichen und erneut anmelden.
+
+**Neue Konten:** Wer einen Authelia-Nutzer hat, legt sich beim ersten SSO-Login selbst einen Tresor an. Neue Nutzer entstehen also nur über `secrets/authelia_users.yml`, nicht mehr über das `/admin`-Panel.
+
+**Bereits angemeldete Apps** bleiben angemeldet, bis ihre Sitzung abläuft (7 Tage ohne Nutzung). Spätestens dann führt die nächste Anmeldung über Authelia. Wer sofort umstellen will: im `/admin`-Panel unter _Users_ → _Deauthorize sessions_.
+
+**Notzugang:** Das `/admin`-Panel (Token aus `secrets/vaultwarden_admin_token.txt`) hängt nicht an SSO. Fällt Authelia aus, lässt sich `SSO_ONLY` in `compose/tools/vaultwarden.yml` vorübergehend auf `"false"` setzen und `docker compose up -d vaultwarden` ausführen. Dann geht der Login mit E-Mail und Master-Passwort wieder.
 
 ### Kalender (Radicale) & Vorratsverwaltung (Grocy)
 

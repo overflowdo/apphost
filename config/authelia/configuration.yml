@@ -216,6 +216,41 @@ identity_providers:
           - code
         pkce_challenge_method: S256
         userinfo_signed_response_alg: RS256
+      # Vaultwarden (SSO nativ, seit 1.35). Als einziger OIDC-Client mit
+      # two_factor: Vaultwarden läuft mit SSO_ONLY, die Anmeldung über Authelia
+      # ist also der einzige Weg in einen Tresor – und damit der Ort, an dem
+      # der zweite Faktor für alle Konten erzwungen wird. Vaultwardens eigene,
+      # pro Nutzer freiwillige 2FA konnte das nicht.
+      #
+      # Das Master-Passwort bleibt trotzdem nötig: es entschlüsselt den Tresor
+      # lokal im Client und verlässt ihn nie. Authelia ersetzt nur die
+      # Anmeldung am Server, nicht die Verschlüsselung.
+      #
+      # Ohne offline_access/refresh_token: Vaultwarden läuft mit
+      # SSO_AUTH_ONLY_NOT_SESSION und verwaltet die Sitzung danach selbst.
+      # Sonst hinge jede App-Sitzung am Refresh-Token von Authelia
+      # (Standard 90 Minuten) und die Handy-Apps flögen ständig raus.
+      # Konfiguration nach https://www.authelia.com/integration/openid-connect/clients/vaultwarden/
+      - client_id: vaultwarden
+        client_name: Vaultwarden
+        client_secret: '{{ env "OIDC_VAULTWARDEN_SECRET_HASH" }}'
+        public: false
+        authorization_policy: two_factor
+        require_pkce: true
+        pkce_challenge_method: S256
+        scopes:
+          - openid
+          - profile
+          - email
+        redirect_uris:
+          - 'https://{{ env "VAULTWARDEN_SUBDOMAIN" }}.{{ env "DOMAIN" }}/identity/connect/oidc-signin'
+        grant_types:
+          - authorization_code
+        response_types:
+          - code
+        access_token_signed_response_alg: none
+        userinfo_signed_response_alg: none
+        token_endpoint_auth_method: client_secret_basic
       # OpenCloud: Anmeldung über Authelia statt über den eingebauten IdP von
       # OpenCloud (der ist in compose/cloud/opencloud.yml abgeschaltet).
       # Vier öffentliche Clients ohne Secret, einer je App, mit PKCE – so wie

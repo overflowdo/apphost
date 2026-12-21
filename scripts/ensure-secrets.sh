@@ -154,6 +154,7 @@ SECRETS=(
     "secrets/authelia_oidc_jwks.pem:update-secrets-authelia.sh"
     "secrets/authelia_users.yml:update-secrets-authelia.sh"
     "secrets/oidc-grafana.env:update-secrets-authelia.sh"
+    "secrets/oidc-vaultwarden.env:update-secrets-authelia.sh"
     "secrets/ntfy.env:update-secrets-ntfy.sh"
     "secrets/alertmanager_ntfy_password:update-secrets-ntfy.sh"
     "secrets/radicale_users:update-secrets-radicale.sh"
