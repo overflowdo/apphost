@@ -332,6 +332,14 @@ groups:
           container: "sablier-socket-proxy"
         annotations:
           summary: "Container läuft nicht: sablier-socket-proxy"
+      - alert: ContainerDown_sablier_status
+        expr: absent(container_last_seen{name="sablier-status"})
+        for: 3m
+        labels:
+          severity: critical
+          container: "sablier-status"
+        annotations:
+          summary: "Container läuft nicht: sablier-status"
       - alert: ContainerDown_socket_proxy
         expr: absent(container_last_seen{name="socket-proxy"})
         for: 3m

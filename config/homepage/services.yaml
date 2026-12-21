@@ -68,18 +68,18 @@
         icon: immich.png
         href: "{{HOMEPAGE_VAR_URL_IMMICH}}"
         description: Fotos (schläft bei Nichtnutzung)
-        # Kein siteMonitor: schläft bei Nichtnutzung (Sablier). Der Monitor
-        # geht direkt an den Container, nicht über Traefik – er würde den
-        # Dienst also nicht wecken, sondern nur einen roten Punkt zeigen.
-        # Ein Klick auf die Kachel weckt ihn.
+        # Schläft bei Nichtnutzung (Sablier). Der Monitor fragt über
+        # sablier-status statt direkt beim Container: so wird der Punkt im
+        # Schlaf orange statt rot (config/sablier-status/nginx.conf,
+        # config/homepage/custom.css). Weckt nichts – ein Klick auf die
+        # Kachel weckt den Dienst.
+        siteMonitor: http://sablier-status:8080/immich
     - Jellyfin:
         icon: jellyfin.png
         href: "{{HOMEPAGE_VAR_URL_JELLYFIN}}"
         description: Filme & Serien (schläft bei Nichtnutzung)
-        # Kein siteMonitor: schläft bei Nichtnutzung (Sablier). Der Monitor
-        # geht direkt an den Container, nicht über Traefik – er würde den
-        # Dienst also nicht wecken, sondern nur einen roten Punkt zeigen.
-        # Ein Klick auf die Kachel weckt ihn.
+        # Schläft bei Nichtnutzung (Sablier), siehe Immich.
+        siteMonitor: http://sablier-status:8080/jellyfin
 
 - Cloud:
     - OpenCloud:
@@ -131,7 +131,8 @@
         icon: mdi-dumbbell
         href: "{{HOMEPAGE_VAR_URL_LYFTR}}"
         description: Trainingstagebuch (schläft bei Nichtnutzung)
-        # Kein siteMonitor: schläft bei Nichtnutzung (Sablier), siehe Grafana.
+        # Schläft bei Nichtnutzung (Sablier), siehe Immich.
+        siteMonitor: http://sablier-status:8080/lyftr
     - SpeedTest:
         icon: openspeedtest.png
         href: "{{HOMEPAGE_VAR_URL_SPEEDTEST}}"
@@ -143,10 +144,8 @@
         icon: grafana.png
         href: "{{HOMEPAGE_VAR_URL_GRAFANA}}"
         description: Dashboards (schläft bei Nichtnutzung)
-        # Kein siteMonitor: schläft bei Nichtnutzung (Sablier). Der Monitor
-        # geht direkt an den Container, nicht über Traefik – er würde den
-        # Dienst also nicht wecken, sondern nur einen roten Punkt zeigen.
-        # Ein Klick auf die Kachel weckt ihn.
+        # Schläft bei Nichtnutzung (Sablier), siehe Immich.
+        siteMonitor: http://sablier-status:8080/grafana
     - Prometheus:
         icon: prometheus.png
         href: "{{HOMEPAGE_VAR_URL_PROMETHEUS}}"

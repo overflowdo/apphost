@@ -1,0 +1,21 @@
+/*
+ * Schlafende Dienste (Sablier) orange statt rot.
+ *
+ * Die siteMonitor-Abfrage dieser Kacheln läuft über sablier-status
+ * (config/sablier-status/nginx.conf). Das liefert 555, wenn der Container
+ * nicht erreichbar ist – er schläft oder wacht gerade auf. Homepage zeigt
+ * jeden Status über 403 als roten Punkt und schreibt den Code in den Tooltip
+ * ("HTTP-Status 555", src/components/services/site-monitor.jsx). Daran hängt
+ * diese Regel. Ändert Homepage dieses Markup, wird der Punkt wieder rot –
+ * nicht falsch, nur weniger genau.
+ *
+ * Orange = Tailwinds orange-400, derselbe Ton, den Homepage selbst für
+ * "exited" bei der Docker-Anbindung verwendet.
+ */
+.site-monitor-status[title$=" 555"] > .rounded-full {
+  background-color: rgb(251 146 60) !important;
+}
+/* Für statusStyle "basic" bzw. ohne statusStyle: Text statt Punkt. */
+.site-monitor-status[title$=" 555"] > div:not(.rounded-full) {
+  color: rgb(251 146 60) !important;
+}
