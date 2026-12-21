@@ -98,6 +98,19 @@ access_control:
       resources:
         - '^/admin'
       policy: two_factor
+    # ZIP-Download aller Nutzdateien (compose/tools/backup-download.yml). Die
+    # Backup-Seite selbst bleibt one_factor (siehe unten) – sie kann nur ein
+    # Backup anstoßen. /download dagegen gibt mit einem Klick ALLE Fotos,
+    # Dokumente und Cloud-Dateien heraus. Das ist ein gestohlenes Passwort
+    # weit wert, also zweiter Faktor. Muss vor der one_factor-Regel stehen.
+    # Nur das ZIP selbst: die Größenübersicht (/download/bereiche.json) lädt
+    # die Seite per fetch, und die soll auch nach einfacher Anmeldung gehen.
+    # Den zweiten Faktor fragt Authelia beim Klick auf den Download-Link ab und
+    # leitet danach auf den Download zurück.
+    - domain: '{{ env "BACKUP_SUBDOMAIN" }}.{{ env "DOMAIN" }}'
+      resources:
+        - '^/download/dateien\.zip([?].*)?$'
+      policy: two_factor
     # Admin-Oberflächen: zweiter Faktor (TOTP/WebAuthn sind oben konfiguriert und
     # waren bisher nirgends gefordert). Wer hier reinkommt, sieht die komplette
     # Infrastruktur bzw. kann sie umkonfigurieren.

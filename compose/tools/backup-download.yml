@@ -1,0 +1,67 @@
+name: apphost
+services:
+  # ZIP-Download aller Nutzdateien (ohne Jellyfin) auf backup.<domain>/download.
+  #
+  # Warum NICHT im backup-trigger-Container: der darf absichtlich nichts lesen
+  # (siehe compose/tools/backup-trigger.yml). Dieser Dienst liest dagegen alle
+  # Fotos, Dokumente, Cloud-Dateien und Kalender. Deshalb eigener Container,
+  # alles read-only, und in Authelia ein zweiter Faktor nur für /download
+  # (config/authelia/configuration.yml).
+  #
+  # Kein eigenes Image: python:alpine + ein Skript nur mit der Standardbibliothek
+  # (config/backup-download/server.py). Das ZIP wird beim Herunterladen
+  # gestreamt, nichts wird zwischengespeichert.
+  backup-download:
+    image: python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
+    container_name: backup-download
+    restart: unless-stopped
+    runtime: runc
+    networks:
+      traefik-public: {}
+    command: ["python3", "-I", "/app/server.py"]
+    volumes:
+      - ../../config/backup-download/server.py:/app/server.py:ro
+      # Bewusst Bereich für Bereich statt /mnt/media im Ganzen: /mnt/media/jellyfin
+      # ist so gar nicht erst im Container. Alle Quellordner legt
+      # nixos/modules/media-dirs.nix beim Boot an – Docker muss hier also nie
+      # selbst einen Ordner erzeugen (der gehörte sonst dem falschen Nutzer und
+      # könnte den eigentlichen Dienst am Schreiben hindern).
+      - /mnt/media/immich:/data/fotos:ro
+      - /mnt/media/paperless:/data/dokumente:ro
+      - /mnt/media/opencloud:/data/cloud:ro
+      - /mnt/media/radicale:/data/kalender:ro
+    environment:
+      TZ: Europe/Berlin
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    security_opt: ['no-new-privileges:true']
+    # DAC_READ_SEARCH ist die einzige Fähigkeit: Lesen trotz fremder
+    # Eigentümer. Die Ordner gehören unter userns-remap verschiedenen
+    # Container-UIDs (Immich/Paperless 0, OpenCloud 1000, Radicale 2999, Modus
+    # 0770, siehe nixos/modules/media-dirs.nix). Im User-Namespace wirkt die
+    # Fähigkeit nur auf Dateien, deren UID dort abgebildet ist – also genau auf
+    # die Container-Daten, nicht auf echte Host-Dateien. Schreiben verhindern
+    # die :ro-Mounts und read_only.
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH]
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 128M}
+        reservations: {memory: 16M}
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/download/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    labels:
+      - "traefik.enable=true"
+      # Gleicher Host wie die Backup-Seite, nur unter /download. Die längere
+      # Regel gewinnt in Traefik automatisch gegen den backup-trigger-Router.
+      - "traefik.http.routers.backup-download.rule=Host(`${BACKUP_SUBDOMAIN:-backup}.${DOMAIN}`) && PathPrefix(`/download`)"
+      - "traefik.http.routers.backup-download.entrypoints=websecure"
+      - "traefik.http.services.backup-download.loadbalancer.server.port=8080"
+      - "traefik.http.routers.backup-download.middlewares=authelia-chain@file"

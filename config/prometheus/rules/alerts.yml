@@ -172,6 +172,14 @@ groups:
           container: "authelia"
         annotations:
           summary: "Container läuft nicht: authelia"
+      - alert: ContainerDown_backup_download
+        expr: absent(container_last_seen{name="backup-download"})
+        for: 3m
+        labels:
+          severity: critical
+          container: "backup-download"
+        annotations:
+          summary: "Container läuft nicht: backup-download"
       - alert: ContainerDown_backup_trigger
         expr: absent(container_last_seen{name="backup-trigger"})
         for: 3m
