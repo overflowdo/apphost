@@ -28,7 +28,19 @@ let
   caDir     = "/var/lib/apphost-ca";
   # userns-remap: der Traefik-Container läuft als root (UID 0) -> Host-UID = Basis.
   remapBase = (import ../lib/userns.nix).remapBase;
+  # Knopf auf https://ca.<domain>/renew/ (compose/infrastructure/ca-download.yml).
+  # Eigenes Verzeichnis, NICHT unter caDir: der Container bekommt hier
+  # Schreibrecht, und neben ca.key soll er nie etwas anlegen dürfen.
+  # nginx-Unprivileged läuft als UID 101 -> Host remapBase + 101.
+  webDir     = "/var/lib/apphost-ca-web";
+  triggerUid = toString (remapBase + 101);
 in {
+  systemd.tmpfiles.rules = [
+    "d ${webDir}          0755 root root -"
+    "d ${webDir}/hook      0770 ${triggerUid} ${triggerUid} -"
+    "d ${webDir}/hook/.tmp 0770 ${triggerUid} ${triggerUid} -"
+  ];
+
   systemd.services.apphost-local-ca = {
     description = "Generate local CA + server certificate for the local domain";
     wantedBy = [ "multi-user.target" ];
@@ -45,7 +57,7 @@ in {
       Type = "oneshot";
       RemainAfterExit = true;
     };
-    path = [ pkgs.openssl pkgs.coreutils pkgs.gnused pkgs.gnugrep ];
+    path = [ pkgs.openssl pkgs.coreutils pkgs.gnused pkgs.gnugrep pkgs.gawk ];
     script = ''
       set -euo pipefail
 
@@ -141,6 +153,52 @@ in {
       chown ${toString remapBase}:${toString remapBase} apphost.key apphost.crt
       chmod 0640 apphost.key
       chmod 0600 ca.key
+
+      # 5. Status für https://ca.<domain>/renew/: was gerade gilt (Ablaufdaten,
+      #    Fingerabdruck). Nur öffentliche Angaben – nichts aus ca.key.
+      if [ -d ${webDir} ]; then
+        ca_fp="$(openssl x509 -in local-ca.crt -noout -fingerprint -sha256 | cut -d= -f2)"
+        ca_end="$(date -d "$(openssl x509 -in local-ca.crt -noout -enddate | cut -d= -f2)" +%s)"
+        ca_start="$(date -d "$(openssl x509 -in local-ca.crt -noout -startdate | cut -d= -f2)" +%s)"
+        srv_end="$(date -d "$(openssl x509 -in apphost.crt -noout -enddate | cut -d= -f2)" +%s)"
+        srv_start="$(date -d "$(openssl x509 -in apphost.crt -noout -startdate | cut -d= -f2)" +%s)"
+        srv_san="$(openssl x509 -in apphost.crt -noout -ext subjectAltName \
+                   | awk 'NR > 1' | tr -d ' ' | sed 's/DNS://g')"
+        printf '{"domain":"%s","ca_fingerprint":"%s","ca_not_before":%s,"ca_not_after":%s,"server_names":"%s","server_not_before":%s,"server_not_after":%s,"generated":%s}\n' \
+          "$DOMAIN" "$ca_fp" "$ca_start" "$ca_end" "$srv_san" "$srv_start" "$srv_end" "$(date +%s)" \
+          > ${webDir}/status.json.tmp
+        chmod 0644 ${webDir}/status.json.tmp
+        mv -fT ${webDir}/status.json.tmp ${webDir}/status.json
+      fi
     '';
+  };
+
+  # Der Knopf auf https://ca.<domain>/renew/. Der ca-download-Container legt
+  # hook/server bzw. hook/ca an, diese Unit sieht das und startet die
+  # Erneuerung. Der INHALT der Datei wird nie gelesen. Schlimmster Fall bei
+  # einem übernommenen Container: Zertifikate werden öfter als nötig erneuert.
+  # Geschützt ist /renew/ per Authelia mit zweitem Faktor
+  # (config/authelia/configuration.yml), denn "neue CA" heißt: jedes Gerät
+  # muss sie neu importieren.
+  systemd.paths.apphost-local-ca-renew-trigger = {
+    description = "Watch for the renew buttons on ca.<domain>/renew/";
+    wantedBy = [ "paths.target" ];
+    pathConfig = {
+      PathExists = [ "${webDir}/hook/server" "${webDir}/hook/ca" ];
+      Unit = "apphost-local-ca-renew.service";
+    };
+  };
+
+  # Dieselbe Logik wie der Alias `ca-neu` – eine Implementierung für beide Wege.
+  systemd.services.apphost-local-ca-renew = {
+    description = "Renew local server certificate or CA (button on ca.<domain>/renew/)";
+    after = [ "docker.service" ];
+    path  = [ pkgs.docker pkgs.systemd pkgs.coreutils pkgs.gawk pkgs.findutils pkgs.bash ];
+    onFailure = [ "apphost-notify-failure@%n.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${pkgs.bash}/bin/bash /opt/monorepo/scripts/renew-local-ca.sh --from-hook";
+    };
+    unitConfig.ConditionPathExists = "/opt/monorepo/scripts/renew-local-ca.sh";
   };
 }

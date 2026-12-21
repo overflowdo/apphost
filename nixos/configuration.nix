@@ -320,6 +320,11 @@
     # Lokale CA ausgeben (zum Import in Browser/Handy gegen die Zertifikatswarnung).
     # Vom PC direkt ziehen: scp apphost@<VM-IP>:/var/lib/apphost-ca/local-ca.crt .
     ca = "cat /var/lib/apphost-ca/local-ca.crt";
+    # Server-Zertifikat neu ausstellen (Geräte müssen nichts neu importieren);
+    # "ca-neu --ca" erzeugt eine komplett neue CA. Gleiches wie die Knöpfe auf
+    # https://ca.<domain>/renew/. Nötig, weil ein rebuild vorhandene Zertifikate
+    # absichtlich stehen lässt.
+    ca-neu = "sudo bash /opt/monorepo/scripts/renew-local-ca.sh";
 
     # Alle Passwörter/Tokens (aus .env + secrets/) an einem Ort anzeigen
     secrets = "cd /opt/monorepo && bash scripts/show-secrets.sh";
