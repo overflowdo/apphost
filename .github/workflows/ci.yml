@@ -47,6 +47,7 @@ jobs:
                 secrets/authelia_users.yml secrets/ntfy.env \
                 secrets/alertmanager_ntfy_password secrets/radicale_users \
                 secrets/oidc-grafana.env secrets/oidc-paperless.env \
+                secrets/oidc-vaultwarden.env \
                 secrets/lyftr.env
       - name: Compose-Konfiguration rendern
         run: docker compose config --quiet
@@ -180,6 +181,7 @@ jobs:
                 secrets/authelia_users.yml secrets/ntfy.env \
                 secrets/alertmanager_ntfy_password secrets/radicale_users \
                 secrets/oidc-grafana.env secrets/oidc-paperless.env \
+                secrets/oidc-vaultwarden.env \
                 secrets/lyftr.env
           docker compose config > /tmp/rendered.yml
           python3 - <<'PYEOF'

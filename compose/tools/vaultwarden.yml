@@ -11,6 +11,14 @@ services:
       traefik-public: {}
     volumes:
       - vaultwarden_data:/data
+      # Bundle (System-CAs + lokale CA, nixos/modules/local-ca.nix) für den
+      # Discovery- und Token-Call an Authelia. SSL_CERT_FILE ERSETZT den
+      # Truststore von OpenSSL, deshalb das Bundle und nicht nur die lokale CA:
+      # so klappt es lokal und mit einem Let's-Encrypt-Zertifikat.
+      - /var/lib/apphost-ca/ca-bundle.crt:/certs/ca-bundle.crt:ro
+    env_file:
+      # SSO_CLIENT_SECRET, erzeugt von scripts/update-secrets-authelia.sh
+      - ../../secrets/oidc-vaultwarden.env
     environment:
       TZ: Europe/Berlin
       DOMAIN: https://${VAULTWARDEN_SUBDOMAIN:-vault}.${DOMAIN}
@@ -19,11 +27,45 @@ services:
       # INVITATIONS_ALLOWED war "true", ohne dass SMTP konfiguriert ist – die
       # Einladung konnte also gar nicht zugestellt werden. Zusammen mit
       # SIGNUPS_ALLOWED: false sah das nach einem funktionierenden Weg aus, war
-      # aber keiner. Nutzer werden über das /admin-Panel angelegt:
+      # aber keiner. Neue Nutzer entstehen seit der OIDC-Umstellung beim
+      # ersten SSO-Login (siehe SSO_SIGNUPS_ALLOWED unten). Verwaltet werden sie
+      # weiter im /admin-Panel:
       #   https://vault.<domain>/admin  (Token: secrets/vaultwarden_admin_token.txt)
       # Wer echte Einladungen per Mail will, muss SMTP_* ergänzen und das hier
       # wieder auf "true" setzen.
       INVITATIONS_ALLOWED: "false"
+      # --- Anmeldung nur über Authelia (OIDC) mit zweitem Faktor ---
+      # Der Client "vaultwarden" steht in config/authelia/configuration.yml
+      # auf authorization_policy: two_factor. Mit SSO_ONLY gibt es keinen
+      # Login mehr nur mit E-Mail und Master-Passwort: jede neue Anmeldung
+      # (Web, Browser-Erweiterung, Handy, Desktop) geht durch Authelia und
+      # damit durch TOTP oder Passkey. Das Master-Passwort braucht es danach
+      # weiterhin, es entschlüsselt den Tresor im Client.
+      SSO_ENABLED: "true"
+      SSO_ONLY: "true"
+      # Muss exakt dem "issuer" aus /.well-known/openid-configuration
+      # entsprechen (Authelia: ohne Slash am Ende).
+      SSO_AUTHORITY: https://${AUTHELIA_SUBDOMAIN:-auth}.${DOMAIN}
+      SSO_CLIENT_ID: vaultwarden
+      SSO_SCOPES: "email profile"
+      SSO_PKCE: "true"
+      # Bestehende Konten werden beim ersten SSO-Login über die E-Mail-Adresse
+      # verknüpft. Die Adresse in Authelia (secrets/authelia_users.yml) muss
+      # also dieselbe sein wie die des Vaultwarden-Kontos. Authelia meldet
+      # email_verified mit, ALLOW_UNKNOWN_EMAIL_VERIFICATION bleibt deshalb
+      # aus (sonst Kontoübernahme über eine fremde Adresse möglich).
+      SSO_SIGNUPS_MATCH_EMAIL: "true"
+      # Neue Tresore darf nur anlegen, wer einen Authelia-Nutzer hat – den
+      # legt ausschließlich der Admin in secrets/authelia_users.yml an. Das
+      # ersetzt den Umweg über das /admin-Panel (SIGNUPS_ALLOWED bleibt aus,
+      # das gilt nur für die alte Registrierung per Formular).
+      SSO_SIGNUPS_ALLOWED: "true"
+      # SSO nur für die Anmeldung, die Sitzung danach führt Vaultwarden selbst
+      # (Access-Token 2 h, Refresh 7 Tage Leerlauf). Ohne das hinge jede
+      # App-Sitzung am Refresh-Token von Authelia (Standard 90 Minuten) und die
+      # Handy-Apps müssten sich ständig neu über Authelia anmelden.
+      SSO_AUTH_ONLY_NOT_SESSION: "true"
+      SSL_CERT_FILE: /certs/ca-bundle.crt
       LOG_LEVEL: warn
     security_opt: ['no-new-privileges:true']
     cap_drop: [ALL]

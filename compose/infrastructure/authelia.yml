@@ -40,7 +40,8 @@ services:
       # "grocy.<domain>", während der Router ${GROCY_SUBDOMAIN} benutzt: bei
       # geändertem Subdomain-Namen griff default_policy: deny und Grocy war dicht.
       GROCY_SUBDOMAIN: ${GROCY_SUBDOMAIN:-grocy}
-      # Für die ACL-Regel auf Vaultwardens /admin (siehe configuration.yml).
+      # Für die ACL-Regel auf Vaultwardens /admin und die Redirect-URI des
+      # Vaultwarden-OIDC-Clients (siehe configuration.yml).
       VAULTWARDEN_SUBDOMAIN: ${VAULTWARDEN_SUBDOMAIN:-vault}
       BACKUP_SUBDOMAIN: ${BACKUP_SUBDOMAIN:-backup}
       LYFTR_SUBDOMAIN: ${LYFTR_SUBDOMAIN:-lyftr}
