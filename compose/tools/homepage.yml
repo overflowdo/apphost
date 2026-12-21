@@ -65,3 +65,35 @@ services:
       - "traefik.http.routers.homepage.entrypoints=websecure"
       - "traefik.http.services.homepage.loadbalancer.server.port=3000"
       - "traefik.http.routers.homepage.middlewares=authelia-chain@file"
+
+  # Statuspunkt für die Kacheln der schlafenden Dienste (Sablier): orange statt
+  # rot, solange ein Dienst schläft. Warum und wie:
+  # config/sablier-status/nginx.conf. Erreicht die Dienste direkt über
+  # traefik-public (nicht über Traefik), weckt also nichts. Ohne Traefik-Router:
+  # nur homepage fragt hier an.
+  sablier-status:
+    image: nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    container_name: sablier-status
+    restart: unless-stopped
+    runtime: runc
+    networks:
+      traefik-public: {}
+    volumes:
+      - ../../config/sablier-status/nginx.conf:/etc/nginx/nginx.conf:ro
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 32M}
+        reservations: {memory: 8M}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    labels:
+      - "traefik.enable=false"

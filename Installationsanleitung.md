@@ -977,6 +977,8 @@ Die Hardware reicht nicht, um alle Dienste dauerhaft laufen zu lassen. Deshalb *
 
 Alles andere läuft weiter wie bisher: Traefik, Authelia, Vaultwarden, ntfy, Radicale, Homepage, Monitoring, OpenCloud (samt collaboration), Backup-Trigger. Vaultwarden, ntfy, Radicale und OpenCloud haben Clients, die ständig im Hintergrund synchronisieren – sie kämen nie zum Schlafen.
 
+Bei **OpenCloud** kommt mehr dazu als die Sync-Clients (der Desktop-Client fragt standardmäßig alle 30 Sekunden nach Änderungen, die Handy-Apps ähnlich oft): OpenCloud bringt den Nachrichtenbus (NATS) mit, über den sich `collaboration` registriert – schliefe OpenCloud, verlöre `collaboration` die Verbindung und damit „Mit Collabora öffnen“. Der Start dauert bis zu 90 s (Healthcheck `start_period`), länger als Apps eine festgehaltene Anfrage abwarten (25 s), und Logins laufen über Authelia-OIDC: eine Weiterleitung auf eine Warteseite mitten im Login bricht ihn ab. Der Gewinn wäre dagegen klein, weil der eigentlich teure Teil, Collabora (bis 2 GB), schon schläft.
+
 #### Sonderfall Collabora
 
 Der collaboration-Dienst von OpenCloud fragt **alle 30 Sekunden** `https://office.<domain>/hosting/discovery` ab. Liefe das durch Sablier, schliefe Collabora nie ein; liefe es ins Leere, böte OpenCloud „Mit Collabora öffnen“ nicht mehr an, und nichts würde Collabora wecken. Deshalb gibt es den kleinen Dienst **`collabora-discovery`** (nginx, ca. 10 MB): Traefik leitet genau diesen Pfad dorthin, nginx holt die Antwort direkt bei Collabora und liefert die zuletzt gespeicherte aus, solange Collabora schläft. Geweckt wird Collabora erst, wenn jemand ein Dokument öffnet (der Editor-Iframe auf `office.<domain>`); solange ein Dokument offen ist, bleibt es wach.
@@ -1009,7 +1011,7 @@ Erst durch Authelia bzw. das Rate-Limit, dann Sablier: Anfragen, die ohnehin abg
 - **`up`** legt die schlafenden Dienste nur an (`docker compose create`), startet sie aber nicht. Der Stack fährt damit deutlich schneller und mit viel weniger RAM hoch. `up-all` startet sie mit – Sablier legt sie nach 30 Minuten ohne Anfrage wieder schlafen. Das gilt auch für jeden anderen Start von außen (Neustart des Hosts, `docker start …`).
 - **Erster Aufruf dauert länger:** Jellyfin braucht typischerweise 20–60 s, Immich (vier Container, Postgres) eher 30–90 s.
 - **Hintergrundaufgaben laufen nur im Wachzustand:** Immichs nächtliche Jobs (Thumbnails, Gesichter, Smart Search) sowie Jellyfins geplante Bibliotheks-Scans laufen nur, wenn der Dienst gerade wach ist.
-- **Homepage:** Die Kacheln der schlafenden Dienste haben keinen Statuspunkt mehr – er wäre im Schlaf immer rot. Ein Klick auf die Kachel weckt den Dienst.
+- **Homepage:** Der Statuspunkt der schlafenden Dienste ist **orange**, solange sie schlafen (oder gerade aufwachen), grün, wenn sie wach sind, und rot nur, wenn ein wacher Dienst einen Fehler meldet. Die Abfrage läuft über den kleinen Dienst **`sablier-status`** (nginx, ca. 10 MB, `config/sablier-status/nginx.conf`): Er fragt den Container direkt, nicht über Traefik, und weckt deshalb nichts. Ist der Container nicht erreichbar, antwortet er mit dem Code 555, den `config/homepage/custom.css` orange färbt (Tooltip „HTTP-Status 555“). Ein Container, der beim Start immer wieder abstürzt, sieht dort genauso aus wie ein schlafender; dafür gibt es den Alert `TargetDownWhileAwake`. Ein Klick auf die Kachel weckt den Dienst.
 - **Monitoring:** Für schlafende Container gibt es keinen `ContainerDown`-Alert (er wäre im Schlaf immer an). Stattdessen meldet `TargetDownWhileAwake`, wenn Immich oder Grafana **wach** sind, aber nicht antworten. Beim Aufwachen können kurz 504-Antworten auftauchen (`TraefikHighErrorRate`).
 - **Datenbank-Backup:** `backup-db` (02:30) weckt `immich-postgres` für den Dump selbst auf; Sablier legt es danach wieder schlafen. Die SQLite-Dumps (Grafana, Lyftr) lesen direkt aus dem Volume und funktionieren auch im Schlaf.
 - **Restore:** `restore-db` für Immich verlangt ein laufendes `immich-postgres` – vorher `docker start immich-postgres`.
@@ -1024,7 +1026,7 @@ docker start jellyfin                    # von Hand wecken (schläft nach 30 min
 
 ### Einen Dienst dauerhaft wach halten
 
-Am Dienst die drei Labels `sablier.enable`, `sablier.group` und `traefik.docker.allownonrunning` entfernen, am Router die Middleware `sablier-<gruppe>@file` streichen, die Middleware in `config/traefik/dynamic/sablier.yml` löschen, den Dienst in `scripts/stack-up.sh` von `schlafend` in eine `phase` verschieben und in `config/prometheus/rules/alerts.yml` wieder eine `ContainerDown_<name>`-Regel anlegen. Danach `up`. Die CI (Job „Dienst-Konfigurationen“) meldet, falls eine der Stellen vergessen wurde.
+Am Dienst die drei Labels `sablier.enable`, `sablier.group` und `traefik.docker.allownonrunning` entfernen, am Router die Middleware `sablier-<gruppe>@file` streichen, die Middleware in `config/traefik/dynamic/sablier.yml` löschen, den Dienst in `scripts/stack-up.sh` von `schlafend` in eine `phase` verschieben, in `config/prometheus/rules/alerts.yml` wieder eine `ContainerDown_<name>`-Regel anlegen und den `siteMonitor` der Homepage-Kachel wieder direkt auf den Container zeigen lassen (die `location` in `config/sablier-status/nginx.conf` streichen). Danach `up`. Die CI (Job „Dienst-Konfigurationen“) meldet, falls eine der Stellen vergessen wurde.
 
 ### Einen weiteren Dienst schlafen legen
 
@@ -1040,7 +1042,7 @@ Am Dienst die drei Labels `sablier.enable`, `sablier.group` und `traefik.docker.
 2. In `config/traefik/dynamic/sablier.yml` eine Middleware `sablier-<gruppe>` nach dem Muster der vorhandenen anlegen.
 3. In `scripts/stack-up.sh` den Dienst aus seiner `phase` in die `schlafend`-Zeile verschieben.
 4. In `config/prometheus/rules/alerts.yml` seine `ContainerDown_<name>`-Regel entfernen; hat er einen Prometheus-Scrape-Job, diesen in `TargetDown` ausnehmen und in `TargetDownWhileAwake` aufnehmen.
-5. In `config/homepage/services.yaml` den `siteMonitor` der Kachel entfernen.
+5. In `config/sablier-status/nginx.conf` eine `location = /<dienst>` mit dem Healthcheck-Pfad des Containers anlegen und in `config/homepage/services.yaml` den `siteMonitor` der Kachel auf `http://sablier-status:8080/<dienst>` umstellen (sonst ist der Punkt im Schlaf rot).
 6. `up` – das erzeugt die geänderten Container neu.
 
 Ein Dienst braucht einen Docker-Healthcheck, sonst lässt Sablier Anfragen durch, bevor er wirklich bereit ist.

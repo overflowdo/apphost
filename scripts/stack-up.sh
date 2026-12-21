@@ -112,7 +112,7 @@ bash scripts/ensure-secrets.sh
 # Dienste, die schlafen dürfen, stehen in `schlafend`, nicht in `phase` – die
 # CI behandelt beide Listen gleich (beides zählt als "von up erreicht").
 phase "Phase 1  – Reverse Proxy + SSO + Sablier" traefik authelia sablier
-phase "Phase 2  – leichte Dienste (SSD)"      homepage ntfy bichon vaultwarden openspeedtest bento-pdf ca-download radicale grocy backup-trigger backup-download
+phase "Phase 2  – leichte Dienste (SSD)"      homepage sablier-status ntfy bichon vaultwarden openspeedtest bento-pdf ca-download radicale grocy backup-trigger backup-download
 phase "Phase 3  – Monitoring"                 prometheus loki alertmanager node-exporter cadvisor alloy
 # collabora schläft (Sablier), wird hier aber bewusst GESTARTET: nur so kann
 # collabora-discovery einmal eine echte Discovery-Antwort speichern, ohne die
