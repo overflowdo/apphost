@@ -22,7 +22,7 @@ in
       #    brach damit bei JEDEM Lauf sofort ab und hat nie etwas aufgeräumt –
       #    aufgefallen wäre das erst über HostDiskSpaceLow.
       #  - "--volumes" ist hier ohnehin gefährlich: bei gestopptem Stack gelten
-      #    alle Volumes als unbenutzt, das Kommando würde Immich-, Paperless-
+      #    alle Volumes als unbenutzt, das Kommando würde Immich-, OpenCloud-
       #    und Vaultwarden-Daten löschen.
       #  - "--all" würde auch Images entfernen, die nur gerade nicht laufen.
       # Übrig bleibt das Sichere: gestoppte Container, ungenutzte Netzwerke,

@@ -21,11 +21,22 @@ NTFY_USERS=(
     "alertmanager:user:NTFY_ALERTMANAGER_PASSWORD"
 )
 
-# ACL: "username:topic:rw|ro|wo|deny"
-NTFY_ACCESS=(
-    "alertmanager:apphost-critical:rw"
-    "alertmanager:apphost-warnings:rw"
+# ACL: "username:topic:rw|ro|wo|deny" – aus config/ntfy/topics.conf, der
+# zentralen Themenliste (dieselbe Datei liest der Alias `ntfy`). Jeder Nutzer
+# in Spalte 3 bekommt rw auf sein Thema; doppelte Paare fallen weg.
+TOPICS_FILE="$ROOT_DIR/config/ntfy/topics.conf"
+if [[ ! -f "$TOPICS_FILE" ]]; then
+    echo "ERROR: $TOPICS_FILE not found." >&2
+    exit 1
+fi
+mapfile -t NTFY_ACCESS < <(
+    grep -vE '^[[:space:]]*(#|$)' "$TOPICS_FILE" \
+        | awk -F'|' '{ k = $3 ":" $1 ":rw"; if (!seen[k]++) print k }'
 )
+if [[ ${#NTFY_ACCESS[@]} -eq 0 ]]; then
+    echo "ERROR: keine Themen in $TOPICS_FILE gefunden." >&2
+    exit 1
+fi
 
 # ---------------------------------------------------------------------------
 

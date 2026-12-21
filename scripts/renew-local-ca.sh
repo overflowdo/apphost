@@ -24,7 +24,7 @@
 # eingehängt haben. Das ist PFLICHT, nicht Kosmetik: die Dateien sind einzeln
 # per Bind-Mount eingehängt, und ein Bind-Mount hängt am Inode. Die neu
 # geschriebene Datei ist ein neuer Inode – ohne Neustart sähe Traefik weiter
-# das alte Zertifikat und Grafana/Paperless/Immich vertrauten der alten CA.
+# das alte Zertifikat und Grafana/Immich/OpenCloud vertrauten der alten CA.
 set -euo pipefail
 
 CA_DIR=/var/lib/apphost-ca

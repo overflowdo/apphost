@@ -329,6 +329,9 @@
     # Alle Passwörter/Tokens (aus .env + secrets/) an einem Ort anzeigen
     secrets = "cd /opt/monorepo && bash scripts/show-secrets.sh";
 
+    # Alle ntfy-Themen mit Zweck, Priorität und Adresse (aus config/ntfy/topics.conf)
+    ntfy = "bash /opt/monorepo/scripts/ntfy-topics.sh";
+
     # Datenbank-Dumps von Hand ziehen (läuft sonst täglich 02:30 per Timer).
     # Der Proxmox-Snapshot allein ist nur crash-, nicht anwendungskonsistent.
     backup-db = "sudo bash /opt/monorepo/scripts/backup-databases.sh";

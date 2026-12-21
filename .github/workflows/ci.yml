@@ -159,6 +159,24 @@ jobs:
             -v "$PWD/ci-secrets/ntfy_password:/run/secrets/ntfy_password:ro" \
             --entrypoint amtool prom/alertmanager:v0.32.1 \
             check-config /etc/alertmanager/config.yml
+      - name: ntfy-Themen gegen config/ntfy/topics.conf abgleichen
+        # topics.conf ist die zentrale Liste (Alias `ntfy`, ACL in
+        # update-secrets-ntfy.sh). Ein Thema, das dort fehlt, bekommt keine
+        # Schreibrechte – ntfy lehnt jede Meldung mit 403 ab, und das fällt
+        # erst auf, wenn ein Alarm ausbleibt.
+        run: |
+          set -euo pipefail
+          listed="$(grep -vE '^[[:space:]]*(#|$)' config/ntfy/topics.conf | cut -d'|' -f1 | sort -u)"
+          used="$( {
+            grep -ohE 'ntfy:80/[a-z0-9_-]+' config/alertmanager/config.yml | cut -d/ -f2
+            grep -ohE 'NTFY_SUB[A-Z]*\}\.\$\{DOMAIN\}/[a-z0-9_-]+' scripts/*.sh | cut -d/ -f2
+          } | sort -u)"
+          missing="$(comm -13 <(echo "$listed") <(echo "$used"))"
+          unused="$(comm -23 <(echo "$listed") <(echo "$used"))"
+          [[ -z "$missing" ]] || echo "::error::Benutzt, aber nicht in topics.conf: $missing"
+          [[ -z "$unused" ]]  || echo "::error::In topics.conf, aber nirgends benutzt: $unused"
+          [[ -z "$missing$unused" ]]
+          echo "ntfy-Themen stimmen überein: $(echo "$listed" | tr '\n' ' ')"
       - name: ContainerDown-Regeln gegen den Stack abgleichen
         # config/prometheus/rules/alerts.yml hat je erwartetem Container eine
         # absent()-Regel. Diese Liste läuft ohne Abgleich zwangsläufig

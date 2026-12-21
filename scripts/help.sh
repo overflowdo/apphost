@@ -28,6 +28,7 @@ cat <<'EOF'
     secrets        Alle Passwörter/Tokens (.env + secrets/) + Authelia-TOTP-QR-Code
                    (secrets --totp-neu: TOTP neu erzeugen, z. B. neues Handy)
     regen-secrets  Secrets neu generieren (nach Passwortänderung in .env)
+    ntfy           Alle ntfy-Themen mit Zweck, Priorität und Adresse
     ca             Lokales CA-Zertifikat ausgeben (Import in Browser/Handy)
     ca-neu         Server-Zertifikat neu ausstellen (Geräte: nichts zu tun)
                    ca-neu --ca: komplett neue CA – danach überall neu importieren.
