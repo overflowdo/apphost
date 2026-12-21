@@ -62,6 +62,13 @@ services:
       # zuvor authentifiziert hat – nicht mehr für einen gespooften Header.
       PAPERLESS_SOCIAL_AUTO_SIGNUP: "true"
       PAPERLESS_DISABLE_REGULAR_LOGIN: "true"
+      # Ohne diese App laedt django-allauth den OIDC-Anbieter aus
+      # PAPERLESS_SOCIALACCOUNT_PROVIDERS (secrets/oidc-paperless.env) gar nicht:
+      # die Login-Seite zeigt dann nur "Please sign in." ohne Formular und ohne
+      # Authelia-Knopf, weil das normale Login oben abgeschaltet ist.
+      PAPERLESS_APPS: allauth.socialaccount.providers.openid_connect
+      # Login-Seite leitet direkt zu Authelia weiter (einziger Anbieter).
+      PAPERLESS_REDIRECT_LOGIN_TO_SSO: "true"
     security_opt: ['no-new-privileges:true']
     cap_drop: [ALL]
     cap_add: [SETUID, SETGID, CHOWN, DAC_OVERRIDE]

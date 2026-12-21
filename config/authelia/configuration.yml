@@ -221,6 +221,10 @@ identity_providers:
         client_name: Paperless-NGX
         client_secret: '{{ env "OIDC_PAPERLESS_SECRET_HASH" }}'
         authorization_policy: one_factor
+        # django-allauth schickt das Secret im Body, sobald der Discovery-
+        # Endpunkt client_secret_post anbietet (openid_connect/views.py,
+        # basic_auth). Authelias Standard waere client_secret_basic.
+        token_endpoint_auth_method: client_secret_post
         scopes:
           - openid
           - profile
