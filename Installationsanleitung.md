@@ -510,7 +510,13 @@ up          # bzw. bash scripts/stack-up.sh
    docker compose up -d grafana paperless vaultwarden
    ```
 
-4. **Forgejo OIDC:** `forgejo-init` richtet den OIDC-Client beim ersten `docker compose up` automatisch ein. Bei Bedarf (z. B. nach einer Secret-Rotation) manuell erneut ausführen:
+4. **OpenCloud** meldet über Authelia an, eine eigene Anmeldeseite gibt es nicht mehr. Die vier Clients (Web, Desktop, Android, iOS) sind öffentliche Clients ohne Secret und stehen fest in `config/authelia/configuration.yml`, es ist also nichts einzutragen. Die Rolle kommt aus der Authelia-Gruppe (`config/opencloud/proxy.yaml`): `admins` wird Admin, `users` normaler Nutzer. Wer keine der beiden Gruppen hat, kommt nicht hinein. Konten legt OpenCloud beim ersten Login selbst an. Heißt ein Authelia-Nutzer so wie ein schon bestehendes OpenCloud-Konto (der Standard-Admin heißt bei beiden `admin`), landet er in diesem Konto und behält seine Dateien. Desktop- und Handy-Apps müssen nach der Umstellung einmal neu angemeldet werden.
+
+   ```bash
+   docker compose up -d authelia opencloud collaboration
+   ```
+
+5. **Forgejo OIDC:** `forgejo-init` richtet den OIDC-Client beim ersten `docker compose up` automatisch ein. Bei Bedarf (z. B. nach einer Secret-Rotation) manuell erneut ausführen:
    ```bash
    docker compose run --rm forgejo-init
    ```
