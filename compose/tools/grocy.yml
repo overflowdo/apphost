@@ -4,7 +4,8 @@ volumes:
 services:
   # Vorratsverwaltung (Kühlschrank/Regal/Keller): Bestand mit Standorten,
   # Mindestbestand -> automatische Einkaufsliste, Verbrauch, MHD, Barcode.
-  # Hinter Authelia-SSO (authelia-chain) mit ECHTEM Single-Sign-on: Grocy vertraut
+  # Hinter Authelia-SSO (grocy-chain: authelia-chain, aber Kamera für den
+  # Barcode-Scanner erlaubt) mit ECHTEM Single-Sign-on: Grocy vertraut
   # dem Remote-User-Header von Authelia (config/grocy/config.php ->
   # ReverseProxyAuthMiddleware), es gibt KEINEN zweiten Grocy-Login mehr. Der
   # Authelia-Login (custom Passwort) ist die einzige Anmeldung.
@@ -59,4 +60,4 @@ services:
       # (providers.docker.network) und findet dort keine IP für den Container.
       - "traefik.docker.network=sso-header-network"
       - "traefik.http.services.grocy.loadbalancer.server.port=80"
-      - "traefik.http.routers.grocy.middlewares=authelia-chain@file"
+      - "traefik.http.routers.grocy.middlewares=grocy-chain@file"
