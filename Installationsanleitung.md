@@ -741,10 +741,10 @@ Alle Meldungen des Hosts gehen an ntfy auf `https://ntfy.<domain>` (Login `admin
 | Thema | Priorität | Absender |
 | --- | --- | --- |
 | `apphost-critical` | high | Alertmanager (`severity: critical`), `scripts/notify-failure.sh` (fehlgeschlagene systemd-Dienste) |
-| `apphost-critical` | default | `scripts/media-backup.sh` („Backup fertig“) |
 | `apphost-warnings` | default | Alertmanager (`severity: warning`), gebündelt |
+| `apphost-info` | low | `scripts/media-backup.sh` („Backup fertig“, Platte kann ab) |
 
-Am Handy: ntfy-App installieren, Server `https://ntfy.<domain>` mit Nutzer `admin` hinzufügen und die Themen abonnieren. Mit lokaler CA muss das CA-Zertifikat auf dem Handy installiert sein. Ein neues Thema: Zeile in `topics.conf`, Absender anpassen (Alertmanager-Receiver oder Skript), dann `regen-secrets` und `docker compose up -d --force-recreate ntfy alertmanager`.
+Am Handy: ntfy-App installieren, Server `https://ntfy.<domain>` mit Nutzer `admin` hinzufügen und die Themen abonnieren. Tipp: `apphost-info` in der App auf „stumm“ oder niedrige Priorität stellen, `apphost-critical` laut lassen. Mit lokaler CA muss das CA-Zertifikat auf dem Handy installiert sein. Ein neues Thema: Zeile in `topics.conf`, Absender anpassen (Alertmanager-Receiver oder Skript), dann `regen-secrets` und `docker compose up -d --force-recreate ntfy alertmanager`.
 
 ### Timeouts am Reverse Proxy
 
