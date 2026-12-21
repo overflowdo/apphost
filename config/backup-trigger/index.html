@@ -84,7 +84,7 @@
       <li>wird geladen …</li>
     </ul>
 
-    <a class="btn" id="dl" href="download/dateien.zip" download aria-disabled="true">ZIP herunterladen</a>
+    <a class="btn" id="dl" href="download/dateien.zip" aria-disabled="true">ZIP herunterladen</a>
     <div class="msg" id="dlmsg"></div>
 
     <p class="hint">
@@ -164,6 +164,13 @@ document.getElementById('go').addEventListener('click', async (ev) => {
 // Der Download selbst ist ein normaler Link, KEIN fetch(): nur so schreibt der
 // Browser den Strom direkt auf die Platte. fetch() hielte das ganze ZIP im
 // Speicher – bei Terabyte unmöglich.
+// Bewusst OHNE download-Attribut: der erste Klick landet bei Authelia (zweiter
+// Faktor, config/authelia/configuration.yml), also bei einer Weiterleitung auf
+// eine andere Subdomain. Mit download-Attribut behandelt der Browser schon
+// diese Weiterleitung als Datei – es kommt keine Anmeldeseite und kein ZIP,
+// sondern gar nichts. Ohne Attribut folgt er der Anmeldung, kommt danach
+// zurück, und "Content-Disposition: attachment" des Servers macht daraus den
+// Download, ohne die Seite zu verlassen.
 function fmtBytes(b) {
   if (typeof b !== 'number') return 'Größe wird ermittelt …';
   const u = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -224,7 +231,16 @@ async function loadAreas() {
     updateLink();
   } catch (e) {
     msg.className = 'msg err';
-    msg.textContent = 'Download-Dienst nicht erreichbar (' + e.message + ').';
+    msg.textContent = 'Größen nicht abrufbar (' + e.message + '). '
+                    + 'Der Link lädt trotzdem alles herunter.';
+    // Die Größen sind Komfort. Fehlen sie (Anmeldung abgelaufen, Dienst
+    // startet gerade), darf das den Download nicht still sperren – ein Klick
+    // zeigt dann wenigstens Anmeldung oder Fehlerseite statt gar nichts.
+    if (!areasLoaded) {
+      const link = document.getElementById('dl');
+      link.href = 'download/dateien.zip';
+      link.setAttribute('aria-disabled', 'false');
+    }
   }
 }
 
