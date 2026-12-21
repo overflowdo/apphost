@@ -216,6 +216,77 @@ identity_providers:
           - code
         pkce_challenge_method: S256
         userinfo_signed_response_alg: RS256
+      # OpenCloud: Anmeldung über Authelia statt über den eingebauten IdP von
+      # OpenCloud (der ist in compose/cloud/opencloud.yml abgeschaltet).
+      # Vier öffentliche Clients ohne Secret, einer je App, mit PKCE – so wie
+      # in https://www.authelia.com/integration/openid-connect/clients/opencloud/.
+      # Welche Client-ID welche App benutzt, sagt OpenCloud den Apps über
+      # /.well-known/webfinger (WEBFINGER_*_OIDC_CLIENT_ID in opencloud.yml).
+      # Die Gruppe (admins/users) entscheidet über die Rolle in OpenCloud,
+      # siehe config/opencloud/proxy.yaml. Nutzer ohne eine der beiden Gruppen
+      # kommen nicht hinein.
+      # access_token_signed_response_alg: OpenCloud prüft das Access-Token als
+      # JWT gegen die Schlüssel von Authelia (PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD).
+      - client_id: opencloud
+        client_name: OpenCloud
+        public: true
+        authorization_policy: one_factor
+        require_pkce: true
+        pkce_challenge_method: S256
+        token_endpoint_auth_method: none
+        access_token_signed_response_alg: RS256
+        userinfo_signed_response_alg: none
+        scopes: [openid, offline_access, groups, profile, email]
+        redirect_uris:
+          - 'https://{{ env "OPENCLOUD_SUBDOMAIN" }}.{{ env "DOMAIN" }}/'
+          - 'https://{{ env "OPENCLOUD_SUBDOMAIN" }}.{{ env "DOMAIN" }}/oidc-callback.html'
+          - 'https://{{ env "OPENCLOUD_SUBDOMAIN" }}.{{ env "DOMAIN" }}/oidc-silent-redirect.html'
+        grant_types: [authorization_code, refresh_token]
+        response_types: [code]
+      - client_id: opencloud-desktop
+        client_name: OpenCloud Desktop
+        public: true
+        authorization_policy: one_factor
+        require_pkce: true
+        pkce_challenge_method: S256
+        token_endpoint_auth_method: none
+        access_token_signed_response_alg: RS256
+        userinfo_signed_response_alg: none
+        scopes: [openid, offline_access, groups, profile, email]
+        redirect_uris:
+          - 'http://127.0.0.1'
+          - 'http://localhost'
+        grant_types: [authorization_code, refresh_token]
+        response_types: [code]
+      - client_id: opencloud-android
+        client_name: OpenCloud Android
+        public: true
+        authorization_policy: one_factor
+        require_pkce: true
+        pkce_challenge_method: S256
+        token_endpoint_auth_method: none
+        access_token_signed_response_alg: RS256
+        userinfo_signed_response_alg: none
+        scopes: [openid, offline_access, groups, profile, email]
+        redirect_uris:
+          - 'oc://android.opencloud.eu'
+        grant_types: [authorization_code, refresh_token]
+        response_types: [code]
+      - client_id: opencloud-ios
+        client_name: OpenCloud iOS
+        public: true
+        authorization_policy: one_factor
+        require_pkce: true
+        pkce_challenge_method: S256
+        token_endpoint_auth_method: none
+        access_token_signed_response_alg: RS256
+        userinfo_signed_response_alg: none
+        scopes: [openid, offline_access, groups, profile, email]
+        redirect_uris:
+          - 'oc://ios.opencloud.eu'
+          - 'oc.ios://ios.opencloud.eu'
+        grant_types: [authorization_code, refresh_token]
+        response_types: [code]
 session:
   # secret kommt aus dem Env AUTHELIA_SESSION_SECRET
   cookies:

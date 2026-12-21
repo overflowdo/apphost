@@ -1,0 +1,17 @@
+# Rollen in OpenCloud aus den Authelia-Gruppen (Claim "groups").
+# Wird von OpenCloud zusätzlich zu /etc/opencloud/opencloud.yaml gelesen.
+#
+# Reihenfolge zählt: ein Nutzer bekommt die ERSTE Rolle, deren Gruppe er hat.
+# Wer keine der Gruppen hat, kann sich nicht anmelden (steht dann als Fehler
+# im Log von opencloud). Gruppen werden in secrets/authelia_users.yml gepflegt;
+# der Admin aus der .env bekommt admins + users automatisch
+# (scripts/update-secrets-authelia.sh).
+role_assignment:
+  driver: oidc
+  oidc_role_mapper:
+    role_claim: groups
+    role_mapping:
+      - role_name: admin
+        claim_value: admins
+      - role_name: user
+        claim_value: users
