@@ -41,15 +41,12 @@ if [[ -z "${REMAP_BASE:-}" ]]; then
 fi
 echo "dockremap-Basis: $REMAP_BASE"
 
-# Dienste, die im Container als root starten -> Owner = remapped root (Basis).
-#   immich   : Prozess bleibt root
-for svc in immich; do
-    dir="$MEDIA_ROOT/$svc"
-    mkdir -p "$dir"
-    chown "$REMAP_BASE:$REMAP_BASE" "$dir"
-    chmod 0770 "$dir"
-    echo "  $dir -> $REMAP_BASE:$REMAP_BASE (0770)"
-done
+# Immich läuft im Container als root -> Owner = remapped root (Basis).
+dir="$MEDIA_ROOT/immich"
+mkdir -p "$dir"
+chown "$REMAP_BASE:$REMAP_BASE" "$dir"
+chmod 0770 "$dir"
+echo "  $dir -> $REMAP_BASE:$REMAP_BASE (0770)"
 
 # OpenCloud läuft als Container-UID 1000 (nicht root) -> Host-UID = Basis+1000.
 # Owner Basis+0 würde dem Prozess bei 0770 jeden Zugriff verweigern, der
