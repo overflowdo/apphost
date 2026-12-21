@@ -159,6 +159,33 @@ http:
         customRequestHeaders:
           X-Forwarded-Proto: "https"
           X-Real-IP: ""
+    # Grocy (compose/tools/grocy.yml): wie security-headers, nur mit
+    # camera=(self). Der Barcode-Scanner im Browser braucht getUserMedia();
+    # camera=() aus security-headers sperrt die Kamera schon, bevor der
+    # Browser überhaupt nach der Berechtigung fragt.
+    grocy-headers:
+      headers:
+        stsSeconds: 63072000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        forceSTSHeader: true
+        frameDeny: true
+        customFrameOptionsValue: "SAMEORIGIN"
+        contentTypeNosniff: true
+        browserXssFilter: true
+        referrerPolicy: "strict-origin-when-cross-origin"
+        permissionsPolicy: "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+        customResponseHeaders:
+          X-Robots-Tag: "noindex, nofollow, noarchive"
+          Server: ""
+          X-Powered-By: ""
+          Cross-Origin-Opener-Policy: "same-origin"
+          Cross-Origin-Embedder-Policy: "require-corp"
+          Cross-Origin-Resource-Policy: "same-site"
+          X-XSS-Protection: "1; mode=block"
+        customRequestHeaders:
+          X-Forwarded-Proto: "https"
+          X-Real-IP: ""
     # Middleware-Ketten (kombinierte Middlewares)
     # Standard-Kette für öffentliche Services mit eigener Auth
     default-chain:
@@ -190,6 +217,16 @@ http:
           - strip-remote-user
           - forward-auth
           - security-headers
+          - compress
+    # Grocy – wie authelia-chain, nur mit grocy-headers (Kamera erlaubt).
+    grocy-chain:
+      chain:
+        middlewares:
+          - rate-limit
+          - in-flight
+          - strip-remote-user
+          - forward-auth
+          - grocy-headers
           - compress
     # Lyftr-Oberfläche – wie authelia-chain, nur mit lyftr-headers.
     lyftr-chain:
