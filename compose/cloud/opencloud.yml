@@ -19,6 +19,11 @@ services:
       - opencloud_config:/etc/opencloud
       - /mnt/media/opencloud:/var/lib/opencloud
       - ../../config/opencloud/csp.yaml:/etc/opencloud/csp.yaml:ro
+      # Rollen aus den Authelia-Gruppen, siehe Kommentar dort.
+      - ../../config/opencloud/proxy.yaml:/etc/opencloud/proxy.yaml:ro
+      # System-CAs + lokale CA: OpenCloud holt Schlüssel und Nutzerdaten per
+      # HTTPS bei Authelia (auth.<domain>, Zertifikat der lokalen CA).
+      - /var/lib/apphost-ca/ca-bundle.crt:/certs/ca-bundle.crt:ro
     environment:
       OC_URL: https://${OPENCLOUD_SUBDOMAIN:-cloud}.${DOMAIN}
       OC_LOG_LEVEL: info
@@ -42,6 +47,48 @@ services:
       AUTHELIA_SUBDOMAIN: ${AUTHELIA_SUBDOMAIN:-auth}
       COLLABORA_SUBDOMAIN: ${COLLABORA_SUBDOMAIN:-office}
       FRONTEND_CHECK_FOR_UPDATES: "false"
+      # --- Anmeldung über Authelia (OIDC) ---
+      # Der eingebaute IdP (die OpenCloud-eigene "Sign in"-Seite) läuft nicht
+      # mehr. Er meldete sich mit einem internen Dienstkonto am eingebauten
+      # Nutzerverzeichnis (IDM) an; passte dessen Passwort nicht mehr zu
+      # idm.boltdb, endete jeder Login mit "Unexpected HTTP response: 500"
+      # (Log: LDAP Result Code 49 "Invalid Credentials" für uid=idp).
+      # Das IDM selbst bleibt: dort legt OpenCloud die Konten beim ersten
+      # Login an (Autoprovisioning). Ein Authelia-Nutzer mit demselben Namen
+      # wie ein bestehendes Konto (z. B. admin) landet in diesem Konto und
+      # behält seine Dateien.
+      # Clients und Redirect-URIs: config/authelia/configuration.yml.
+      OC_EXCLUDE_RUN_SERVICES: idp
+      OC_OIDC_ISSUER: https://${AUTHELIA_SUBDOMAIN:-auth}.${DOMAIN}
+      # Go liest zusätzliche Wurzelzertifikate aus SSL_CERT_FILE.
+      SSL_CERT_FILE: /certs/ca-bundle.crt
+      PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD: jwt
+      # Apps holen die OIDC-Konfiguration über cloud.<domain>/.well-known/...
+      PROXY_OIDC_REWRITE_WELLKNOWN: "true"
+      PROXY_AUTOPROVISION_ACCOUNTS: "true"
+      PROXY_AUTOPROVISION_CLAIM_USERNAME: preferred_username
+      PROXY_AUTOPROVISION_CLAIM_EMAIL: email
+      PROXY_AUTOPROVISION_CLAIM_DISPLAYNAME: name
+      PROXY_AUTOPROVISION_CLAIM_GROUPS: groups
+      PROXY_USER_OIDC_CLAIM: preferred_username
+      PROXY_USER_CS3_CLAIM: username
+      GRAPH_LDAP_SERVER_WRITE_ENABLED: "true"
+      # Rolle kommt aus den Authelia-Gruppen (config/opencloud/proxy.yaml),
+      # nicht pauschal "user" für jeden.
+      PROXY_ROLE_ASSIGNMENT_DRIVER: oidc
+      GRAPH_ASSIGN_DEFAULT_USER_ROLE: "false"
+      # Web-Oberfläche: Client-ID und Scopes ("groups" für die Rolle).
+      WEB_OIDC_CLIENT_ID: opencloud
+      WEB_OIDC_SCOPE: openid profile email groups
+      # Client-IDs für Desktop- und Handy-Apps (ab Desktop 4.0 per WebFinger).
+      WEBFINGER_WEB_OIDC_CLIENT_ID: opencloud
+      WEBFINGER_WEB_OIDC_CLIENT_SCOPES: openid profile email groups offline_access
+      WEBFINGER_DESKTOP_OIDC_CLIENT_ID: opencloud-desktop
+      WEBFINGER_DESKTOP_OIDC_CLIENT_SCOPES: openid profile email groups offline_access
+      WEBFINGER_ANDROID_OIDC_CLIENT_ID: opencloud-android
+      WEBFINGER_ANDROID_OIDC_CLIENT_SCOPES: openid profile email groups offline_access
+      WEBFINGER_IOS_OIDC_CLIENT_ID: opencloud-ios
+      WEBFINGER_IOS_OIDC_CLIENT_SCOPES: openid profile email groups offline_access
     security_opt: ['no-new-privileges:true']
     cap_drop: [ALL]
     tmpfs:
