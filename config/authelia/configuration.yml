@@ -244,6 +244,9 @@ identity_providers:
       # kommen nicht hinein.
       # access_token_signed_response_alg: OpenCloud prüft das Access-Token als
       # JWT gegen die Schlüssel von Authelia (PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD).
+      # Ein JWT-Access-Token ohne audience bemängelt `authelia validate-config`;
+      # mit requested_audience_mode: implicit steht sie im Token, ohne dass die
+      # Apps sie eigens anfordern müssen.
       - client_id: opencloud
         client_name: OpenCloud
         public: true
@@ -252,6 +255,8 @@ identity_providers:
         pkce_challenge_method: S256
         token_endpoint_auth_method: none
         access_token_signed_response_alg: RS256
+        audience: ['https://{{ env "OPENCLOUD_SUBDOMAIN" }}.{{ env "DOMAIN" }}']
+        requested_audience_mode: implicit
         userinfo_signed_response_alg: none
         scopes: [openid, offline_access, groups, profile, email]
         redirect_uris:
@@ -268,6 +273,8 @@ identity_providers:
         pkce_challenge_method: S256
         token_endpoint_auth_method: none
         access_token_signed_response_alg: RS256
+        audience: ['https://{{ env "OPENCLOUD_SUBDOMAIN" }}.{{ env "DOMAIN" }}']
+        requested_audience_mode: implicit
         userinfo_signed_response_alg: none
         scopes: [openid, offline_access, groups, profile, email]
         redirect_uris:
@@ -283,6 +290,8 @@ identity_providers:
         pkce_challenge_method: S256
         token_endpoint_auth_method: none
         access_token_signed_response_alg: RS256
+        audience: ['https://{{ env "OPENCLOUD_SUBDOMAIN" }}.{{ env "DOMAIN" }}']
+        requested_audience_mode: implicit
         userinfo_signed_response_alg: none
         scopes: [openid, offline_access, groups, profile, email]
         redirect_uris:
@@ -297,6 +306,8 @@ identity_providers:
         pkce_challenge_method: S256
         token_endpoint_auth_method: none
         access_token_signed_response_alg: RS256
+        audience: ['https://{{ env "OPENCLOUD_SUBDOMAIN" }}.{{ env "DOMAIN" }}']
+        requested_audience_mode: implicit
         userinfo_signed_response_alg: none
         scopes: [openid, offline_access, groups, profile, email]
         redirect_uris:
