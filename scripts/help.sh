@@ -29,6 +29,9 @@ cat <<'EOF'
                    (secrets --totp-neu: TOTP neu erzeugen, z. B. neues Handy)
     regen-secrets  Secrets neu generieren (nach Passwortänderung in .env)
     ca             Lokales CA-Zertifikat ausgeben (Import in Browser/Handy)
+    ca-neu         Server-Zertifikat neu ausstellen (Geräte: nichts zu tun)
+                   ca-neu --ca: komplett neue CA – danach überall neu importieren.
+                   Gleiches wie die Knöpfe auf https://ca.<domain>/renew/
     backup-db      Datenbank-Dumps nach /var/backups/apphost (täglich 02:30 automatisch)
 
   Backup auf Wechselplatte

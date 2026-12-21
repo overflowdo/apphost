@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AppHost – Zertifikat neu erzeugen</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0f1115; color: #e6e8ec; padding: 1.5rem; line-height: 1.55;
+    }
+    .card {
+      width: 100%; max-width: 640px; background: #171a21; border: 1px solid #262b36;
+      border-radius: 16px; padding: 2rem 2rem 1.75rem;
+    }
+    h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+    h2 { font-size: 1rem; margin: 1.5rem 0 .4rem; color: #cbd3df; }
+    .sub { color: #9aa4b2; margin: 0 0 1.25rem; font-size: .95rem; }
+    table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+    td { padding: .3rem 0; vertical-align: top; }
+    td:first-child { color: #9aa4b2; width: 42%; padding-right: .75rem; }
+    code, .fp { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; word-break: break-all; }
+    button {
+      display: block; width: 100%; border: 0; cursor: pointer; font-weight: 600; font-size: 1rem;
+      padding: .85rem 1rem; border-radius: 10px; color: #fff; margin-top: .6rem;
+    }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    #server { background: #3b82f6; }
+    #server:hover:not(:disabled) { background: #2f6fe0; }
+    #ca { background: #b91c1c; }
+    #ca:hover:not(:disabled) { background: #991b1b; }
+    p.hint { font-size: .88rem; color: #aeb8c6; margin: .35rem 0 0; }
+    .msg { margin-top: 1.25rem; padding: .8rem 1rem; border-radius: 10px; background: #1c2330; font-size: .92rem; min-height: 1em; }
+    .msg:empty { display: none; }
+    .msg.ok  { background: #14301f; color: #b7f0c8; }
+    .msg.err { background: #3a1717; color: #f5c2c2; }
+    a { color: #7aa7ff; }
+    .warn { color: #fbbf24; }
+  </style>
+</head>
+<body>
+<main class="card">
+  <h1>🔁 Zertifikat neu erzeugen</h1>
+  <p class="sub">Lokale CA und Server-Zertifikat für alle <code id="dom">*.&lt;domain&gt;</code>-Seiten.
+    <a href="/">← zurück zum Download</a></p>
+
+  <h2>Aktueller Stand</h2>
+  <table>
+    <tr><td>Server-Zertifikat gilt für</td><td id="names">…</td></tr>
+    <tr><td>Server-Zertifikat ausgestellt</td><td id="srvFrom">…</td></tr>
+    <tr><td>Server-Zertifikat gültig bis</td><td id="srvTo">…</td></tr>
+    <tr><td>CA erzeugt</td><td id="caFrom">…</td></tr>
+    <tr><td>CA gültig bis</td><td id="caTo">…</td></tr>
+    <tr><td>CA-Fingerabdruck (SHA-256)</td><td class="fp" id="fp">…</td></tr>
+  </table>
+
+  <h2>Server-Zertifikat neu ausstellen</h2>
+  <p class="hint">Die richtige Wahl, wenn die Domain geändert wurde oder das Zertifikat abläuft.
+    Die CA bleibt dieselbe – auf den Geräten musst du <b>nichts</b> neu importieren.</p>
+  <button id="server" data-mode="server">Server-Zertifikat neu ausstellen</button>
+
+  <h2>Komplett neue CA erzeugen</h2>
+  <p class="hint"><span class="warn">⚠️ Danach vertraut kein Gerät mehr den Seiten</span>, bis du die neue CA
+    überall neu importiert hast (auf <a href="/">dieser Seite</a>). Die alte CA wird auf der VM unter
+    <code>/var/lib/apphost-ca/old-…</code> aufbewahrt.</p>
+  <button id="ca" data-mode="ca">Neue CA erzeugen</button>
+
+  <div class="msg" id="msg"></div>
+</main>
+
+<script>
+const fmt = (t) => t ? new Date(t * 1000).toLocaleString('de-DE') : '–';
+const days = (t) => Math.round((t * 1000 - Date.now()) / 86400000);
+const btns = [document.getElementById('server'), document.getElementById('ca')];
+const msg = document.getElementById('msg');
+let waitingSince = 0;
+
+async function getJson(name) {
+  const r = await fetch(name, { cache: 'no-store' });
+  if (r.status === 204) return null;
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+async function refresh() {
+  try {
+    const s = await getJson('status.json');
+    if (s) {
+      document.getElementById('dom').textContent = '*.' + s.domain;
+      document.getElementById('names').textContent = s.server_names.split(',').join(', ');
+      document.getElementById('srvFrom').textContent = fmt(s.server_not_before);
+      document.getElementById('srvTo').textContent = `${fmt(s.server_not_after)} (noch ${days(s.server_not_after)} Tage)`;
+      document.getElementById('caFrom').textContent = fmt(s.ca_not_before);
+      document.getElementById('caTo').textContent = fmt(s.ca_not_after);
+      document.getElementById('fp').textContent = s.ca_fingerprint;
+    } else {
+      document.getElementById('names').textContent = 'noch kein Status – einmal "rebuild" auf der VM';
+    }
+  } catch (e) { /* während des Neustarts von Traefik kurz nicht erreichbar */ }
+
+  try {
+    const st = await getJson('renew.json');
+    if (st && st.state === 'running') {
+      btns.forEach(b => b.disabled = true);
+      msg.className = 'msg';
+      msg.textContent = 'Wird erneuert … betroffene Dienste starten neu.';
+    } else if (waitingSince && st && st.time >= waitingSince) {
+      waitingSince = 0;
+      btns.forEach(b => b.disabled = false);
+      if (st.state === 'ok') {
+        msg.className = 'msg ok';
+        msg.textContent = st.message + (st.mode === 'ca'
+          ? ' Lade die Seite neu (der Browser warnt jetzt einmal) und importiere die CA erneut.'
+          : ' Seite neu laden, um das neue Zertifikat zu sehen.');
+      } else {
+        msg.className = 'msg err';
+        msg.textContent = st.message || 'Fehlgeschlagen.';
+      }
+    } else if (!waitingSince) {
+      btns.forEach(b => b.disabled = false);
+    }
+  } catch (e) {
+    // Traefik startet am Ende neu – Fehler hier sind während eines Laufs normal.
+    if (waitingSince) msg.textContent = 'Dienste starten neu … (Verbindung kurz weg, das ist normal)';
+  }
+}
+
+btns.forEach(btn => btn.addEventListener('click', async () => {
+  const mode = btn.dataset.mode;
+  if (mode === 'ca' && !confirm('Wirklich eine komplett NEUE CA erzeugen?\n\n'
+      + 'Danach musst du die CA auf jedem Gerät (PC, Handy, Tablet) neu importieren.')) return;
+  btns.forEach(b => b.disabled = true);
+  msg.className = 'msg';
+  msg.textContent = 'wird ausgelöst …';
+  try {
+    // PUT, nicht GET: ein Seiteneffekt gehört nicht hinter eine Adresse, die
+    // ein Browser von sich aus vorab laden darf.
+    const r = await fetch('hook/' + mode, { method: 'PUT', body: '' });
+    if (!r.ok) throw new Error(r.status);
+    waitingSince = Math.floor(Date.now() / 1000) - 5;
+    msg.textContent = 'Ausgelöst – startet in wenigen Sekunden …';
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = 'Auslösen fehlgeschlagen (' + e.message + '). Auf der VM geht es auch per „ca-neu“.';
+    btns.forEach(b => b.disabled = false);
+  }
+}));
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

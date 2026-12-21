@@ -667,6 +667,7 @@ Für häufige Verwaltungsaufgaben sind Shell-Aliase definiert, die nach dem Logi
 | `secrets`       | Alle Passwörter/Tokens (aus `.env` + `secrets/`) an einem Ort anzeigen – inklusive Authelia-TOTP-QR-Code (`secrets --totp-neu` erzeugt ihn neu) |
 | `regen-secrets` | Alle Secrets neu generieren (nach Passwortänderungen in der `.env`) |
 | `ca`            | Lokales CA-Zertifikat ausgeben (zum Import in Browser/Handy)         |
+| `ca-neu`        | Server-Zertifikat neu ausstellen; `ca-neu --ca` = komplett neue CA  |
 | `backup-db`     | Anwendungskonsistente Datenbank-Dumps nach `/var/backups/apphost` ziehen (läuft sonst täglich 02:30) |
 | `help`          | Übersicht aller Verwaltungsbefehle                                  |
 

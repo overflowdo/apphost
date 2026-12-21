@@ -111,6 +111,14 @@ access_control:
       resources:
         - '^/download/dateien\.zip([?].*)?$'
       policy: two_factor
+    # Knopf "Zertifikat / CA neu erzeugen" auf ca.<domain>/renew/
+    # (compose/infrastructure/ca-download.yml). Zweiter Faktor, weil "neue CA"
+    # jedes Gerät zwingt, sie neu zu importieren. Der Rest von ca.<domain>
+    # läuft gar nicht über Authelia (login-freier Download).
+    - domain: 'ca.{{ env "DOMAIN" }}'
+      resources:
+        - '^/renew([/?].*)?$'
+      policy: two_factor
     # Admin-Oberflächen: zweiter Faktor (TOTP/WebAuthn sind oben konfiguriert und
     # waren bisher nirgends gefordert). Wer hier reinkommt, sieht die komplette
     # Infrastruktur bzw. kann sie umkonfigurieren.

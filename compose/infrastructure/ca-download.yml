@@ -5,6 +5,12 @@ services:
   # holen kann, BEVOR es sich irgendwo anmeldet. Erzeugt wird die CA von
   # nixos/modules/local-ca.nix; hier wird nur die .crt read-only eingehängt
   # (NIEMALS ca.key – der bleibt auf dem Host).
+  #
+  # Unter /renew/ liegt zusätzlich ein Knopf zum Neu-Erzeugen von
+  # Server-Zertifikat bzw. CA – hinter Authelia mit zweitem Faktor (eigener
+  # Router unten). Der Container legt dafür nur eine leere Datei in
+  # /var/lib/apphost-ca-web/hook an; die Arbeit macht eine systemd.path-Unit
+  # auf dem Host (nixos/modules/local-ca.nix), Muster wie backup-trigger.
   ca-download:
     image: nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
     container_name: ca-download
@@ -15,6 +21,12 @@ services:
     volumes:
       - /var/lib/apphost-ca/local-ca.crt:/usr/share/nginx/html/apphost-ca.crt:ro
       - ../../config/ca-download/index.html:/usr/share/nginx/html/index.html:ro
+      - ../../config/ca-download/renew.html:/usr/share/nginx/html/renew.html:ro
+      - ../../config/ca-download/nginx.conf:/etc/nginx/nginx.conf:ro
+      # Einziger Schreibzugriff (nur hook/). Verzeichnis + Ownership legt
+      # nixos/modules/local-ca.nix per tmpfiles an. Bewusst NICHT
+      # /var/lib/apphost-ca – dort liegt ca.key.
+      - /var/lib/apphost-ca-web:/srv/renew
     security_opt: ['no-new-privileges:true']
     cap_drop: [ALL]
     read_only: true
@@ -38,3 +50,10 @@ services:
       - "traefik.http.routers.ca-download.entrypoints=websecure"
       - "traefik.http.services.ca-download.loadbalancer.server.port=8080"
       - "traefik.http.routers.ca-download.middlewares=default-chain@file"
+      # /renew/ (Zertifikat/CA neu erzeugen) NUR mit Anmeldung. Eigener Router
+      # mit höherer Priorität, damit er vor dem login-freien greift.
+      - "traefik.http.routers.ca-renew.rule=Host(`ca.${DOMAIN}`) && PathPrefix(`/renew`)"
+      - "traefik.http.routers.ca-renew.priority=100"
+      - "traefik.http.routers.ca-renew.entrypoints=websecure"
+      - "traefik.http.routers.ca-renew.service=ca-download"
+      - "traefik.http.routers.ca-renew.middlewares=authelia-chain@file"
