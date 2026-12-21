@@ -52,6 +52,11 @@ services:
       # Backend-Aufrufe (Token/Userinfo) verifizieren, siehe Mount oben
       GF_AUTH_GENERIC_OAUTH_TLS_CLIENT_CA: /certs/ca-bundle.crt
       GF_AUTH_GENERIC_OAUTH_USE_PKCE: "true"
+      # Authelia erlaubt fuer den Client grafana nur client_secret_post
+      # (config/authelia/configuration.yml). Grafanas Standard "AutoDetect"
+      # versucht zuerst Basic-Auth im Header -> Authelia lehnt ab
+      # ("registered client ... only support client_secret_post").
+      GF_AUTH_GENERIC_OAUTH_AUTH_STYLE: "InParams"
       GF_AUTH_GENERIC_OAUTH_AUTO_LOGIN: "false"
       GF_AUTH_SIGNOUT_REDIRECT_URL: "https://${AUTHELIA_SUBDOMAIN:-auth}.${DOMAIN}/logout"
       GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "contains(groups[*], 'admins') && 'Admin' || 'Viewer'"
