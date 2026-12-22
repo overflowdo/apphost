@@ -114,6 +114,18 @@ bash scripts/ensure-secrets.sh
 phase "Phase 1  – Reverse Proxy + SSO + Sablier" traefik authelia sablier
 phase "Phase 2  – leichte Dienste (SSD)"      homepage sablier-status ntfy bichon vaultwarden openspeedtest bento-pdf ca-download radicale grocy backup-trigger backup-download
 phase "Phase 3  – Monitoring"                 prometheus loki alertmanager node-exporter cadvisor alloy
+# Prometheus (prometheus.yml, Alarmregeln) und Alertmanager (config.yml) lesen
+# ihre Konfiguration nur beim Start und bei SIGHUP. Ändert ein `git pull` nur
+# diese Dateien, sieht `up -d` keinen Unterschied und lässt die Container laufen, mit den alten Regeln: nach dem
+# Entfernen von Paperless kamen deshalb weiter Alarme für
+# paperless-redis-exporter. SIGHUP lädt neu, ohne Neustart und ohne Lücke in
+# den Metriken; ist die Konfiguration fehlerhaft, bleibt die alte aktiv. Das
+# klappt nur, weil beide Konfigurationen als ORDNER eingehängt sind (bei einer
+# Einzeldatei sähe der Container weiter den alten Inode).
+for dienst in prometheus alertmanager; do
+    docker kill -s HUP "$dienst" >/dev/null \
+        || echo "    ! ${dienst}: Konfiguration nicht neu geladen – läuft der Container? docker logs ${dienst} --tail 50"
+done
 # collabora schläft (Sablier), wird hier aber bewusst GESTARTET: nur so kann
 # collabora-discovery einmal eine echte Discovery-Antwort speichern, ohne die
 # OpenCloud den Editor nicht anbietet. Danach schläft es nach 30 min ein.

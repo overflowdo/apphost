@@ -746,6 +746,10 @@ Alle Meldungen des Hosts gehen an ntfy auf `https://ntfy.<domain>` (Login `admin
 
 Am Handy: ntfy-App installieren, Server `https://ntfy.<domain>` mit Nutzer `admin` hinzufügen und die Themen abonnieren. Tipp: `apphost-info` in der App auf „stumm“ oder niedrige Priorität stellen, `apphost-critical` laut lassen. Mit lokaler CA muss das CA-Zertifikat auf dem Handy installiert sein. Ein neues Thema: Zeile in `topics.conf`, Absender anpassen (Alertmanager-Receiver oder Skript), dann `regen-secrets` und `docker compose up -d --force-recreate ntfy alertmanager`.
 
+**Viele „Container läuft nicht“-Meldungen gleichzeitig?** Dann laufen die Container meist, nur cAdvisor sieht ihre Namen nicht. Der Alarm `NoContainerMetrics` steht dafür und unterdrückt die einzelnen `ContainerDown_*`-Meldungen. Prüfen mit `docker ps` und `docker logs cadvisor 2>&1 | grep 'docker container factory'`; dort muss `successfully` stehen.
+
+Änderungen an `config/prometheus/` und `config/alertmanager/` lädt `up` automatisch neu, von Hand geht es mit `docker kill -s HUP prometheus` bzw. `docker kill -s HUP alertmanager`.
+
 ### Timeouts am Reverse Proxy
 
 `config/traefik/traefik.template.yml` setzt für `websecure`:

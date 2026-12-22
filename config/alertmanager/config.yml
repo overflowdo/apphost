@@ -72,6 +72,14 @@ receivers:
             username: alertmanager
             password_file: /run/secrets/ntfy_password
 inhibit_rules:
+  # Meldet cAdvisor gar keine Container mehr, ist jede absent()-Regel wahr und
+  # es kämen rund 25 "Container läuft nicht" auf einmal, stündlich wiederholt,
+  # obwohl alles läuft. Der eine Alarm NoContainerMetrics sagt dann, was
+  # wirklich los ist. Ohne "equal": er gilt für alle Container.
+  - source_matchers:
+      - alertname = "NoContainerMetrics"
+    target_matchers:
+      - alertname =~ "ContainerDown_.+"
   # Kritische Alerts inhibieren Warnungen des gleichen Services
   - source_match:
       severity: critical

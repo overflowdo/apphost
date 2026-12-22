@@ -105,8 +105,14 @@ groups:
   - name: containers
     rules:
       # Setzt voraus, dass cAdvisor seine Docker-Factory registrieren konnte
-      # (socket-proxy braucht dafür INFO=1) – sonst fehlt das name-Label an
-      # allen container_*-Metriken.
+      # (socket-proxy braucht dafür INFO=1, und cAdvisor darf nicht v0.54/v0.55
+      # sein, siehe compose/monitoring/exporters.yml) – sonst fehlt das
+      # name-Label an allen container_*-Metriken.
+      #
+      # Solange dieser Alarm ansteht, unterdrückt der Alertmanager alle
+      # ContainerDown_*-Alarme (inhibit_rules in config/alertmanager/config.yml):
+      # ohne Namen feuern sie sonst für jeden Container einzeln, und stündlich
+      # wieder. for: 1m liegt bewusst unter deren 3m, damit er vorher ansteht.
       #
       # Diese Regel erkennt NUR den Totalausfall (cAdvisor meldet gar keine
       # Container mehr), nicht den Ausfall eines einzelnen Dienstes – dafür
@@ -120,7 +126,7 @@ groups:
           severity: critical
         annotations:
           summary: "cAdvisor meldet keinerlei Container mehr"
-          description: "Entweder ist cAdvisor selbst weg oder seine Docker-Integration (socket-proxy INFO=1)."
+          description: "Entweder ist cAdvisor selbst weg oder seine Docker-Integration. Die Container selbst laufen vermutlich weiter. Prüfen: docker logs cadvisor 2>&1 | grep 'docker container factory'"
       # Ausfall eines EINZELNEN Containers – eine Regel je erwartetem Container.
       #
       # Warum die Liste und nicht etwas Selbstpflegendes: Prometheus kann von
