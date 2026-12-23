@@ -975,7 +975,7 @@ Die Hardware reicht nicht, um alle Dienste dauerhaft laufen zu lassen. Deshalb *
 | ----------- | ------------------------------------------------------------- | ------------------------- | ------------------------ |
 | `immich`    | immich-server, immich-ml, immich-postgres, immich-redis       | 30 min                    | ca. 7,25 GB              |
 | `jellyfin`  | jellyfin                                                      | 30 min                    | 4 GB                     |
-| `grafana`   | grafana                                                       | 15 min                    | 512 MB                   |
+| `grafana`   | grafana                                                       | 15 min                    | 768 MB                   |
 | `collabora` | collabora (Office-Editor in OpenCloud)                        | 15 min, solange kein Dokument offen ist | 2 GB       |
 | `lyftr`     | lyftr, lyftr-web (Trainingstagebuch)                          | 30 min                    | 320 MB                   |
 
