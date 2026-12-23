@@ -384,6 +384,24 @@ groups:
         annotations:
           summary: "Container hoher RAM-Verbrauch: {{ $labels.name }}"
           description: "{{ printf \"%.2f\" $value }}% des Limits"
+      # Ergänzt ContainerHighMemory um einen Fall, den der Prozentwert nicht sieht:
+      # Ist das Limit für die gelesenen Dateien zu klein, verdrängt der Kernel
+      # Seiten, die gleich wieder von der Platte geholt werden. Alloy lief so mit
+      # 71 % working_set und las gut 3 TB erneut ein, ohne einen einzigen OOM-Kill.
+      # refault zählt Seiten zu 4 KiB, daher "* 4096". Das "and" beschränkt den
+      # Alarm auf Container, die dabei an ihr EIGENES Limit stoßen – sonst träfe
+      # er bei knappem Host-RAM beliebige andere mit. 30 min, damit einmalige
+      # Leselast (Backup, Virenscan, große Loki-Abfrage) nicht meldet.
+      - alert: ContainerMemoryThrashing
+        expr: |
+          rate(container_memory_workingset_refault_file_total{name!=""}[10m]) * 4096 > 1048576
+          and rate(container_memory_events_max_total{name!=""}[10m]) > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RAM-Limit zu knapp, Dateien werden ständig neu gelesen: {{ $labels.name }}"
+          description: "{{ $value | humanize1024 }}B/s gerade verdrängter Daten werden erneut eingelesen. Limit in der Compose-Datei prüfen."
       - alert: ContainerRestarting
         expr: rate(container_restart_count{name!=""}[15m]) > 0
         for: 5m
