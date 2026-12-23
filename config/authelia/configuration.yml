@@ -164,6 +164,20 @@ identity_validation:
     jwt_algorithm: 'HS256'
 identity_providers:
   oidc:
+    # Eigene Laufzeit für die OpenCloud-Clients. Authelias Standard für
+    # Refresh-Tokens sind 90 Minuten: lag die Handy- oder Desktop-App länger
+    # als 90 Minuten still, war ihr Refresh-Token abgelaufen. Die Android-App
+    # hat das nicht als "neu anmelden" verstanden, sondern es mehrmals pro
+    # Sekunde weiter versucht, bis Authelia die IP des Handys per Rate-Limit
+    # gesperrt hat (dann ging dort auch im Browser keine Anmeldung mehr).
+    # Jede Nutzung erneuert das Refresh-Token; erst nach 30 Tagen ohne
+    # Nutzung ist eine neue Anmeldung nötig.
+    lifespans:
+      custom:
+        opencloud:
+          access_token: '1h'
+          id_token: '1h'
+          refresh_token: '30d'
     jwks:
       - key_id: main
         algorithm: RS256
@@ -275,6 +289,7 @@ identity_providers:
         access_token_signed_response_alg: RS256
         audience: ['https://{{ env "OPENCLOUD_SUBDOMAIN" }}.{{ env "DOMAIN" }}']
         requested_audience_mode: implicit
+        lifespan: opencloud
         userinfo_signed_response_alg: none
         scopes: [openid, offline_access, groups, profile, email]
         redirect_uris:
@@ -293,6 +308,7 @@ identity_providers:
         access_token_signed_response_alg: RS256
         audience: ['https://{{ env "OPENCLOUD_SUBDOMAIN" }}.{{ env "DOMAIN" }}']
         requested_audience_mode: implicit
+        lifespan: opencloud
         userinfo_signed_response_alg: none
         scopes: [openid, offline_access, groups, profile, email]
         redirect_uris:
@@ -310,6 +326,7 @@ identity_providers:
         access_token_signed_response_alg: RS256
         audience: ['https://{{ env "OPENCLOUD_SUBDOMAIN" }}.{{ env "DOMAIN" }}']
         requested_audience_mode: implicit
+        lifespan: opencloud
         userinfo_signed_response_alg: none
         scopes: [openid, offline_access, groups, profile, email]
         redirect_uris:
@@ -326,6 +343,7 @@ identity_providers:
         access_token_signed_response_alg: RS256
         audience: ['https://{{ env "OPENCLOUD_SUBDOMAIN" }}.{{ env "DOMAIN" }}']
         requested_audience_mode: implicit
+        lifespan: opencloud
         userinfo_signed_response_alg: none
         scopes: [openid, offline_access, groups, profile, email]
         redirect_uris:
