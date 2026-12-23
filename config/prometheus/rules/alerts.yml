@@ -370,8 +370,14 @@ groups:
           container: "vaultwarden"
         annotations:
           summary: "Container läuft nicht: vaultwarden"
+      # working_set, NICHT container_memory_usage_bytes: usage zählt den kompletten
+      # Datei-Cache mit. Wer viel liest (Alloy: Journal und Traefik-Log), füllt
+      # damit sein Limit bis knapp 100 %, ohne dass Speicher fehlt – der Kernel
+      # gibt den Cache bei Bedarf einfach wieder frei. working_set zieht den
+      # inaktiven Cache ab. Der aktive Cache bleibt drin; ob es wirklich eng ist,
+      # zeigt im Zweifel container_memory_rss (nur Prozessspeicher, ohne Cache).
       - alert: ContainerHighMemory
-        expr: (container_memory_usage_bytes{name!=""} / container_spec_memory_limit_bytes{name!=""}) * 100 > 80
+        expr: (container_memory_working_set_bytes{name!=""} / container_spec_memory_limit_bytes{name!=""}) * 100 > 80
         for: 5m
         labels:
           severity: warning
