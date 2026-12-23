@@ -229,6 +229,14 @@ services:
     cap_add: [DAC_READ_SEARCH]
     deploy:
       resources:
-        limits: {cpus: "0.5", memory: 128M}
+        # 512M statt 128M, obwohl der Prozess selbst wenig braucht: Zum Limit
+        # zählen auch eingelesene Dateiseiten, und davon hat Alloy viele (das
+        # Binary allein ist rund 460 MB groß, dazu das Journal). Mit 128M
+        # verdrängte der Kernel ständig Seiten, die gleich wieder gelesen wurden:
+        # memory.events zeigte rund 17 Mio. "max", workingset_refault_file rund
+        # 832 Mio. Seiten (gut 3 TB) – bei 0 OOM-Kills, also ohne sichtbaren
+        # Fehler. Nachmessen:
+        #   docker exec alloy cat /sys/fs/cgroup/memory.events
+        limits: {cpus: "0.5", memory: 512M}
     labels:
       - "traefik.enable=false"
