@@ -541,8 +541,34 @@ up          # bzw. bash scripts/stack-up.sh
    docker compose up -d --force-recreate authelia opencloud collaboration
    ```
 
+   **Wie lange die Apps angemeldet bleiben:** 30 Tage, und jede Nutzung verlängert das (`lifespans.custom.opencloud` in `config/authelia/configuration.yml`). Authelias Standard wären 90 Minuten. Probleme dabei stehen unter [Wenn der OpenCloud-Login klemmt](#wenn-der-opencloud-login-klemmt).
+
 > [!NOTE]
 > **Passwörter ändern:** Nach Änderungen an Passwörtern in der `.env` müssen die Secrets neu generiert und der Stack neu gestartet werden. Details siehe [Abschnitt 11](#11-passwörter-ändern).
+
+### Wenn der OpenCloud-Login klemmt
+
+**Am Handy geht gar keine Anmeldung mehr, am PC schon (auch der Handy-Browser hängt):** Dann hat Authelia vermutlich die IP des Handys gesperrt. Die Android-App von OpenCloud verwirft ein abgelaufenes Refresh-Token nicht, sondern versucht es mehrmals pro Sekunde erneut, bis Authelias Rate-Limit greift. Die Sperre gilt für das ganze Gerät, nicht nur für die App. Seit die Tokens 30 Tage gelten, sollte das nur noch nach langer Pause vorkommen. Prüfen:
+
+```bash
+docker logs authelia --since 2h 2>&1 | grep -E 'Rate Limit|Refresh Token expired' | tail -5
+```
+
+Beheben, in dieser Reihenfolge (sonst sperrt die App das Handy sofort wieder):
+
+1. Am Handy die OpenCloud-App beenden erzwingen und unter _Speicher_ ihre Daten löschen.
+2. `docker restart authelia` – die Sperre liegt nur im Arbeitsspeicher. Oder etwa 10 Minuten warten.
+3. Erst im Handy-Browser anmelden, dann das Konto in der App neu einrichten.
+
+**„Not logged in“ nach erfolgreicher Anmeldung bei Authelia, oder `LDAP Result Code 49` im OpenCloud-Log:** Die internen Dienstkonten von OpenCloud passen nicht mehr zu ihrer Nutzerdatenbank `idm.boltdb`. Die Datenbank beiseitelegen, OpenCloud legt sie beim Start neu an:
+
+```bash
+docker stop collaboration opencloud
+sudo mv /mnt/media/opencloud/idm/idm.boltdb /mnt/media/opencloud/idm/idm.boltdb.bak-$(date +%F)
+docker start opencloud && sleep 60 && docker start collaboration
+```
+
+`admin` entsteht mit derselben internen ID neu und behält seine Dateien. **Weitere** Konten entstehen beim nächsten Login ebenfalls neu, sind aber nicht automatisch mit ihren alten Dateien verbunden. Deshalb die `.bak`-Datei aufheben, bis alles geprüft ist.
 
 ### Zweiter Faktor für die Admin-Oberflächen
 
@@ -619,6 +645,13 @@ cat secrets/radicale_password.txt   # nur das Passwort (für DAVx5)
 ```
 
 Standard-Nutzer ist `admin`. Am Handy per **DAVx5** einbinden (Basis-URL `https://cal.${DOMAIN}`, Nutzer `admin`, Passwort s. o.); die Kalender/Kontakte erscheinen dann in der nativen Samsung-Kalender-App (inkl. Widget). Passwort neu setzen: `RADICALE_USER` in `.env`, dann `regen-secrets`.
+
+**Vorhandenen Samsung-Kalender übernehmen:**
+
+1. Am Handy [Calendar Import-Export](https://f-droid.org/packages/org.sufficientlysecure.ical/) aus F-Droid installieren, den bisherigen Kalender auswählen (meist „Mein Kalender“ oder das Samsung-Konto) und als `.ics` exportieren.
+2. Im Browser `https://cal.${DOMAIN}` öffnen, anmelden, auf das Hochladen-Symbol klicken und die `.ics`-Datei wählen. Daraus entsteht ein neuer Kalender.
+3. In DAVx5 die Kalenderliste aktualisieren und den neuen Kalender zum Synchronisieren anhaken.
+4. In der Samsung-Kalender-App den neuen Kalender beim Anlegen von Terminen als Standard wählen, sonst landen neue Termine weiter im alten. Den alten erst nur ausblenden und erst löschen, wenn alles da ist (besonders Serientermine und Geburtstage prüfen).
 
 **Grocy (Vorratsverwaltung)** ist bewusst reduziert auf **Bestand** (inkl. Standorten Kühlschrank/Regal/Keller), **Verbrauchen/Kaufen**, **Einkaufsliste** und **Barcode-Scanner**. Nicht benötigte Module (Rezepte, Speiseplan, Hausarbeiten, Aufgaben, Batterien, Geräte, Kalender) sind **declarativ** über `config/grocy/config.php` abgeschaltet – die Datei wird read-only nach `/config/data/config.php` gemountet und von Grocy als Override vor `config-dist.php` geladen. Module (de)aktivieren = `FEATURE_FLAG_*` dort anpassen, dann:
 
@@ -750,6 +783,53 @@ Am Handy: ntfy-App installieren, Server `https://ntfy.<domain>` mit Nutzer `admi
 
 Änderungen an `config/prometheus/` und `config/alertmanager/` lädt `up` automatisch neu, von Hand geht es mit `docker kill -s HUP prometheus` bzw. `docker kill -s HUP alertmanager`.
 
+### Welche Alarme es gibt
+
+Die Regeln stehen in `config/prometheus/rules/alerts.yml`, jeweils mit Begründung im Kommentar.
+
+| Alarm | Stufe | Meldet |
+| --- | --- | --- |
+| `HostHighCPULoad`, `HostHighLoad` | warning | CPU über 85 % bzw. Load über 8, 5 min lang |
+| `HostOutOfMemory` | critical | weniger als 10 % RAM auf dem Host verfügbar |
+| `HostDiskSpaceLow` / `…Critical`, `MediaDiskSpaceLow` / `…Critical` | warning / critical | weniger als 15 % bzw. 5 % frei auf `/` und `/mnt/media` |
+| `MediaDiskMissing` | critical | `/mnt/media` ist nicht gemountet |
+| `TargetDown`, `TargetDownWhileAwake` | critical | Prometheus erreicht einen Dienst nicht (bei schlafenden Diensten nur, wenn sie wach sind) |
+| `ContainerDown_<name>` | critical | ein Container mit Dauerbetrieb läuft nicht |
+| `NoContainerMetrics` | critical | cAdvisor sieht keine Container mehr, unterdrückt alle `ContainerDown_*` |
+| `ContainerHighMemory` | warning | über 80 % des RAM-Limits, ohne den inaktiven Datei-Cache |
+| `ContainerMemoryThrashing` | warning | RAM-Limit so knapp, dass 30 min lang ständig Dateien neu gelesen werden |
+| `ContainerRestarting` | warning | mindestens zwei Neustarts in 30 min (Aufwecken durch Sablier und `up` zählen nicht) |
+| `ContainerUnhealthy` | warning | der Healthcheck schlägt seit 10 min fehl |
+| `OOMKill` | warning | der Kernel hat einen Prozess wegen Speichermangel beendet |
+| `TraefikHighErrorRate` | warning | mehr als 5 % der Antworten eines Routers sind 5xx |
+| `CertificateExpiringSoon` / `…Critical` | warning / critical | Zertifikat läuft in weniger als 21 bzw. 7 Tagen ab |
+| `BackupOverdue` / `BackupCritical` | warning / critical | letztes Backup älter als 21 bzw. 35 Tage |
+| `BackupRotationStalled`, `BackupMetricMissing` | warning | eine Wechselplatte ist seit 70 Tagen nicht dran, bzw. es gibt keinen Backup-Zeitstempel |
+
+`OOMKill` nennt den Container nicht (dafür bräuchte cAdvisor zusätzliche Rechte). Welcher es war, zeigt `sudo journalctl -k --since '-1h' | grep -i oom`.
+
+### Wenn das RAM-Limit eines Containers zu knapp ist
+
+Zum Limit zählen auch die Dateien, die ein Container liest, sogar sein eigenes Programm. Ist das Limit dafür zu klein, wirft der Kernel ständig Daten aus dem Speicher, die gleich wieder von der Platte geholt werden. Das bremst und erzeugt Plattenlast, der Container stürzt aber **nicht** ab, und auch der Prozentwert kann unauffällig aussehen (Alloy lag bei 71 %, las dabei aber gut 3 TB erneut ein).
+
+Zu erkennen ist es daran, wie oft ein Container an sein Limit stößt:
+
+```bash
+# Alle Container, die in den letzten 10 Minuten ans Limit gestoßen sind:
+docker exec prometheus promtool query instant http://localhost:9090 \
+  'sort_desc(increase(container_memory_events_max_total{name!=""}[10m]) > 0)'
+```
+
+Eine leere Ausgabe oder kleine Werte sind in Ordnung. Tausende heißen: Limit in der Compose-Datei erhöhen, `up` ausführen und nach zehn Minuten noch einmal messen. Ob der Prozess selbst viel braucht oder nur Dateien liest, zeigt `container_memory_rss{name="<container>"}` (nur Prozessspeicher).
+
+So angepasst am 23.12.2026, die Messwerte stehen als Kommentar am jeweiligen Limit:
+
+| Container | Limit vorher → jetzt | Grund |
+| --- | --- | --- |
+| `alloy` | 128 → 512 MB | Programm (ca. 460 MB) und Journal passten nicht hinein |
+| `sablier` | 64 → 192 MB | schon das Programm ist ca. 80 MB groß |
+| `grafana` | 512 → 768 MB | echter Bedarf, Spitze lag bei 90 % |
+
 ### Timeouts am Reverse Proxy
 
 `config/traefik/traefik.template.yml` setzt für `websecure`:
@@ -759,6 +839,12 @@ Am Handy: ntfy-App installieren, Server `https://ntfy.<domain>` mit Nutzer `admi
 | `readTimeout` | 30 s | Schutz gegen langsame Clients (Slowloris) beim Senden der Anfrage |
 | `writeTimeout` | 0 (aus) | Zählt für die **ganze** Antwort. Mit 30 s brach jeder längere Download ab (ZIP auf `backup.<domain>`, große Dateien aus OpenCloud oder Immich) |
 | `idleTimeout` | 120 s | Leerlauf zwischen Keep-Alive-Anfragen |
+
+### TLS-Einstellungen am Reverse Proxy
+
+`config/traefik/dynamic/tls.yml` kennt zwei Profile. Aktiv ist **`strict`** (nur TLS 1.3), eingetragen am Entrypoint `websecure` in `config/traefik/traefik.template.yml`. **`intermediate`** (zusätzlich TLS 1.2) liegt für ältere Clients bereit und wird derzeit nirgends benutzt.
+
+Beide bieten den Post-Quantum-Schlüsselaustausch `X25519MLKEM768` an: `strict` über Traefiks Voreinstellung, `intermediate` ausdrücklich in `curvePreferences`. Fehlt er dort, warnt Traefik beim Start vor „harvest now, decrypt later“. Wer `curvePreferences` ändert, lässt die klassischen Kurven stehen, weil TLS 1.2 kein ML-KEM kennt.
 
 ---
 
