@@ -76,9 +76,29 @@ http:
         period: 1s
     # Begrenzt gleichzeitige Verbindungen pro Client – gegen Slowloris-artige
     # Muster und versehentliche Client-Schleifen.
+    # ipStrategy ist hier PFLICHT: Anders als bei rateLimit zählt Traefik bei
+    # inFlightReq ohne sourceCriterion pro HOSTNAME, nicht pro Client. Alle
+    # Geräte zusammen teilten sich also 60 Anfragen je Dienst, dauerhaft offene
+    # Verbindungen (WebSocket, SSE) eingerechnet.
+    # depth: 0 heißt "Adresse der Verbindung" und muss ausgeschrieben sein: Bei
+    # `ipStrategy: {}` verwirft Traefik die GANZE Datei samt TLS-Optionen, und
+    # kein Dienst ist mehr erreichbar. Die CI merkt das nicht.
     in-flight:
       inFlightReq:
         amount: 60
+        sourceCriterion:
+          ipStrategy:
+            depth: 0
+    # Nur für Collabora: Der Editor lädt beim Öffnen seine Symbole über HTTP/2
+    # praktisch gleichzeitig, gemessen bis zu 147 Anfragen auf einmal. Mit 60
+    # endete ein Teil mit 429. Trifft das die WebSocket-Verbindung, meldet der
+    # Editor "Failed to establish socket connection" und bleibt weiß.
+    in-flight-collabora:
+      inFlightReq:
+        amount: 500
+        sourceCriterion:
+          ipStrategy:
+            depth: 0
     # Radicale prüft Basic-Auth bei JEDEM Request, es gibt keinen separaten
     # Login-Pfad – ein eigener Router wie bei Vaultwarden ist dort also nicht
     # möglich. 50/s sind für Brute Force keine Bremse (real limitiert nur der

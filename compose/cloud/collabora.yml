@@ -140,9 +140,11 @@ services:
       # (seccomp/apparmor unconfined, SYS_ADMIN) – ausgerechnet der war also
       # ungedrosselt erreichbar. Mit dem allgemeinen rate-limit kam der Editor
       # aber nicht aus: Er lädt beim Öffnen rund 300 Dateien auf einmal, gut
-      # 100 davon endeten mit 429 (fehlende Symbole). Deshalb ein eigenes,
-      # höheres Limit.
-      - "traefik.http.routers.collabora.middlewares=rate-limit-collabora@file,in-flight@file,collabora-headers,compress@file,sablier-collabora@file"
+      # 100 davon endeten mit 429 (fehlende Symbole). Dasselbe gilt für
+      # in-flight: bis zu 147 Anfragen gleichzeitig, erlaubt waren 60. Deshalb
+      # für beides eigene, höhere Grenzen (config/traefik/dynamic/
+      # middlewares.yml).
+      - "traefik.http.routers.collabora.middlewares=rate-limit-collabora@file,in-flight-collabora@file,collabora-headers,compress@file,sablier-collabora@file"
 
   # Beantwortet /hosting/discovery für Collabora, auch während es schläft.
   # Warum und wie: config/collabora-discovery/nginx.conf.
