@@ -77,6 +77,13 @@ http:
     # gestoppt. Hier ist ein offener Tab also gewollt ein Grund, wach zu
     # bleiben. Die Discovery-Abfrage von collaboration läuft NICHT hierüber
     # (Router collabora-discovery), sonst schliefe Collabora nie ein.
+    #
+    # Absichtlich OHNE dynamic (Warteseite): OpenCloud öffnet den Editor mit
+    # einem POST, in dem das Zugriffstoken für das Dokument steckt. Die
+    # Warteseite lädt sich per GET neu, das Token ist dann weg, und Collabora
+    # kann das Dokument nicht holen. Mit blocking allein hält Traefik den POST
+    # fest, bis Collabora bereit ist, und reicht ihn samt Token weiter.
+    # 90s statt 25s: hier wartet ein Browser, keine App, die vorher aufgibt.
     sablier-collabora:
       plugin:
         sablier:
@@ -85,11 +92,8 @@ http:
           sessionDuration: 15m
           keepAliveInterval: 1m
           dialTimeout: 2s
-          dynamic:
-            displayName: Office wird gestartet
-            refreshFrequency: 3s
           blocking:
-            timeout: 25s
+            timeout: 90s
 
     # Lyftr (Trainingstagebuch) – Gruppe umfasst API (lyftr) und Web-App
     # (lyftr-web). Im Gym Mode speichert jeder Satz sofort, das hält Lyftr

@@ -135,13 +135,13 @@ if [[ ${#ca_kaputt[@]} -gt 0 ]]; then
     printf '  %s\n' "${ca_kaputt[@]}" >&2
     cat >&2 <<'HINWEIS'
 Betroffene Container prüfen TLS damit nicht mehr (Grafana,
-collaboration). So geradeziehen:
+collaboration, collabora). So geradeziehen:
 
-  docker compose stop grafana collaboration
+  docker compose stop grafana collaboration collabora
   sudo rmdir /var/lib/apphost-ca/ca-bundle.crt /var/lib/apphost-ca/local-ca.crt 2>/dev/null
   sudo systemctl restart apphost-local-ca.service
   ls -l /var/lib/apphost-ca/          # müssen jetzt Dateien sein
-  docker compose rm -sf grafana collaboration
+  docker compose rm -sf grafana collaboration collabora
   up
 HINWEIS
     exit 1
