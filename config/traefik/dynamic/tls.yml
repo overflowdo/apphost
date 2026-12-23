@@ -21,7 +21,13 @@ tls:
         - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
         - "TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256"
         - "TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256"
+      # X25519MLKEM768 ist ein hybrider Post-Quantum-Schlüsselaustausch. Ohne ihn
+      # warnt Traefik bei jedem Start vor "harvest now, decrypt later": heute
+      # mitgeschnittener Verkehr ließe sich später mit Quantenrechnern entschlüsseln.
+      # Die klassischen Kurven bleiben stehen, damit ältere Clients und TLS 1.2
+      # (kennt kein ML-KEM) weiter eine gemeinsame Kurve finden.
       curvePreferences:
+        - "X25519MLKEM768"
         - "X25519"
         - "CurveP256"
         - "CurveP384"
