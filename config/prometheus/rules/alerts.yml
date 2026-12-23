@@ -384,13 +384,66 @@ groups:
         annotations:
           summary: "Container hoher RAM-Verbrauch: {{ $labels.name }}"
           description: "{{ printf \"%.2f\" $value }}% des Limits"
+      # Ergänzt ContainerHighMemory um einen Fall, den der Prozentwert nicht sieht:
+      # Ist das Limit für die gelesenen Dateien zu klein, verdrängt der Kernel
+      # Seiten, die gleich wieder von der Platte geholt werden. Alloy lief so mit
+      # 71 % working_set und las gut 3 TB erneut ein, ohne einen einzigen OOM-Kill.
+      # refault zählt Seiten zu 4 KiB, daher "* 4096". Das "and" beschränkt den
+      # Alarm auf Container, die dabei an ihr EIGENES Limit stoßen – sonst träfe
+      # er bei knappem Host-RAM beliebige andere mit. 30 min, damit einmalige
+      # Leselast (Backup, Virenscan, große Loki-Abfrage) nicht meldet.
+      - alert: ContainerMemoryThrashing
+        expr: |
+          rate(container_memory_workingset_refault_file_total{name!=""}[10m]) * 4096 > 1048576
+          and rate(container_memory_events_max_total{name!=""}[10m]) > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RAM-Limit zu knapp, Dateien werden ständig neu gelesen: {{ $labels.name }}"
+          description: "{{ $value | humanize1024 }}B/s gerade verdrängter Daten werden erneut eingelesen. Limit in der Compose-Datei prüfen."
+      # container_restart_count gibt es in cAdvisor nicht, der Alarm konnte damit
+      # nie feuern. cAdvisor kennt den Zähler nur als LABEL (restartcount, erst ab
+      # dem ersten Neustart gesetzt) – deshalb werden hier die verschiedenen Werte
+      # gezählt, die in 30 min zu sehen waren: mehr als 2 heißt mindestens zwei
+      # Neustarts. Docker zählt nur Neustarts durch die restart-Policy; Aufwecken
+      # durch Sablier, `up` und `docker restart` lösen also nichts aus.
+      # Braucht --store_container_labels (Standard: an).
       - alert: ContainerRestarting
-        expr: rate(container_restart_count{name!=""}[15m]) > 0
-        for: 5m
+        expr: |
+          count by (name) (
+            count by (name, container_label_restartcount) (
+              last_over_time(container_last_seen{name!=""}[30m])
+            )
+          ) > 2
         labels:
           severity: warning
         annotations:
           summary: "Container wird häufig neu gestartet: {{ $labels.name }}"
+          description: "Mindestens zwei Neustarts in 30 Minuten. Ursache: docker logs --tail 100 {{ $labels.name }}"
+      # 0 = "unhealthy" oder "starting", -1 = kein Healthcheck. 10 min lassen auch
+      # langsamen Starts (Immich-ML, OpenCloud) genug Zeit. Betrifft auch die
+      # Erreichbarkeit: Traefik nimmt unhealthy Container aus dem Routing.
+      - alert: ContainerUnhealthy
+        expr: container_health_state{name!=""} == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container ist unhealthy: {{ $labels.name }}"
+          description: "Healthcheck schlägt seit 10 Minuten fehl. Ausgabe: docker inspect {{ $labels.name }} (Abschnitt State.Health)"
+      # Bewusst NICHT container_oom_events_total: cAdvisor liest dafür /dev/kmsg.
+      # Mit kernel.dmesg_restrict=1 bräuchte das CAP_SYSLOG, der Container hat aber
+      # nur DAC_READ_SEARCH – die Metrik bliebe still auf 0. Der Zähler aus
+      # /proc/vmstat (node-exporter) sieht jeden OOM-Kill, auch die am Limit
+      # eines Containers, nennt dafür aber den Container nicht.
+      - alert: OOMKill
+        expr: increase(node_vmstat_oom_kill[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prozess wegen Speichermangel beendet (OOM-Kill)"
+          description: "Welcher Container: sudo journalctl -k --since '-1h' | grep -i oom"
   # Traefik-Alarme
   - name: traefik
     rules:
@@ -401,15 +454,10 @@ groups:
           severity: warning
         annotations:
           summary: "Traefik hohe Fehlerrate: {{ $labels.router }}"
-      # traefik_backend_server_up war der Metrikname aus Traefik v1 – unter v3
-      # heißt sie traefik_service_server_up. Der Alert konnte also nie feuern.
-      - alert: TraefikServiceDown
-        expr: traefik_service_server_up == 0
-        for: 1m
-        labels:
-          severity: critical
-        annotations:
-          summary: "Traefik Service nicht erreichbar: {{ $labels.service }}"
+      # KEIN Alarm auf traefik_service_server_up: Traefik setzt die Metrik nur für
+      # Services mit eigenem Healthcheck (loadbalancer.healthcheck), und den hat
+      # hier keiner. "TraefikServiceDown" stand deshalb wirkungslos da. Den Fall
+      # decken ContainerDown_* und ContainerUnhealthy ab.
       # Zertifikatsablauf. Bislang gab es darauf keinen Alarm, obwohl beide Wege
       # absehbar auslaufen: Die Let's-Encrypt-Erneuerung scheitert still, sobald
       # der Cloudflare-Token rotiert (Traefik loggt WARN, sonst passiert nichts –
