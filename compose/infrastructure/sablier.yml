@@ -129,7 +129,13 @@ services:
     read_only: true
     deploy:
       resources:
-        limits: {cpus: "0.25", memory: 64M}
+        # 192M statt 64M: Schon das Binary ist rund 80 MB groß und zählt beim
+        # Ausführen als Datei-Cache zum Limit. Mit 64M passte es nie ganz hinein,
+        # und der Healthcheck startet es alle 30 s ein weiteres Mal. Gemessen:
+        # rund 863.000-mal ans Limit gestoßen, knapp 190 GB verdrängte Seiten neu
+        # gelesen, bei nur 63 % working_set (derselbe Fall wie bei Alloy, siehe
+        # compose/monitoring/exporters.yml).
+        limits: {cpus: "0.25", memory: 192M}
         reservations: {memory: 16M}
     healthcheck:
       # scratch-Image ohne Shell/wget – das Binary bringt einen eigenen
