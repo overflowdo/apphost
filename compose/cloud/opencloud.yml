@@ -40,6 +40,16 @@ services:
       STORAGE_USERS_POSIX_WATCH_FS: "true"
       NATS_NATS_HOST: 0.0.0.0
       GATEWAY_GRPC_ADDR: 0.0.0.0:9142
+      # Den Dateiinhalt holt collaboration nicht über das Gateway, sondern direkt
+      # beim Datendienst von storage-users, unter der Adresse, die OpenCloud ihm
+      # nennt. Standard ist http://localhost:9158/data: Das passt nur, wenn alles
+      # in EINEM Container läuft. collaboration suchte also bei sich selbst, und
+      # jedes Dokument scheiterte ("GetFile: Get request to the download endpoint
+      # failed ... 127.0.0.1:9158: connect: connection refused"). Der Datendienst
+      # verlangt weiterhin ein gültiges Zugriffstoken; nach außen (Traefik) ist
+      # der Port nicht freigegeben.
+      STORAGE_USERS_HTTP_ADDR: 0.0.0.0:9158
+      STORAGE_USERS_DATA_SERVER_URL: http://opencloud:9158/data
       FRONTEND_APP_HANDLER_SECURE_VIEW_APP_ADDR: eu.opencloud.api.collaboration
       GRAPH_AVAILABLE_ROLES: "b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5,a8d5fe5e-96e3-418d-825b-534dbdf22b99,fb6c3e19-e378-47e5-b277-9732f9de6e21,58c63c02-1d89-4572-916a-870abc5a1b7d,2d00ce52-1fc2-4dbc-8b95-a73b73395f5a,1c996275-f1c9-4e71-abdf-a42f6495e960,312c0871-5ef7-4b3a-85b6-0e4074c64049,aa97fe03-7980-45ac-9e50-b325749fd7e6"
       PROXY_CSP_CONFIG_FILE_LOCATION: /etc/opencloud/csp.yaml
@@ -173,6 +183,13 @@ services:
       # Der collaboration-Dienst spricht über HTTPS mit Collabora
       # (office.<domain>) und dem OpenCloud-Datagateway.
       COLLABORATION_APP_INSECURE: "false"
+      # Collabora signiert seine Anfragen, collaboration prüft das mit dem
+      # Schlüssel aus /hosting/discovery und merkt ihn sich (Standard: 12h).
+      # Ein neu erzeugter Collabora-Container hat aber einen neuen Schlüssel:
+      # Bis zu 12 Stunden lang endete dann jedes Dokument mit "ProofKeys
+      # verification failed". Die Abfrage beantwortet collabora-discovery aus
+      # dem Cache, sie weckt also nichts.
+      COLLABORATION_APP_PROOF_DURATION: "1m"
       COLLABORATION_CS3API_DATAGATEWAY_INSECURE: "false"
       # Go liest zusätzliche Wurzelzertifikate aus SSL_CERT_FILE.
       SSL_CERT_FILE: /certs/ca-bundle.crt

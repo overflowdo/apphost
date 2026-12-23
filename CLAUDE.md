@@ -55,6 +55,11 @@ Traefik, Single-Sign-on über Authelia. Auf dem Host liegt das Repo unter
 - **Alarme nur auf Metriken, die es hier gibt.** `container_restart_count` und
   `traefik_service_server_up` fehlen, `container_oom_events_total` bleibt 0;
   solche Regeln bestehen die CI, lösen aber nie aus.
+- **Collabora ohne Sablier-Warteseite lassen.** OpenCloud öffnet den Editor per
+  POST mit dem Zugriffstoken; die Warteseite (`dynamic`) lädt per GET neu und
+  verliert es. `sablier-collabora` hat deshalb nur `blocking`. Collabora holt
+  Dokumente selbst bei `wopi.<domain>` und braucht dafür die lokale CA
+  (`SSL_CERT_FILE`).
 - **`.env` wird von drei Parsern gelesen** (`docker compose`, `source`, `grep`).
   Werte mit Sonderzeichen in einfachen Anführungszeichen, nie `$$`.
 - **Zertifikate:** Ohne echte Domain gibt es eine lokale CA

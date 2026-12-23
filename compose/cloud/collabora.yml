@@ -44,10 +44,20 @@ services:
         --o:home_mode.enable=false \
         --o:admin_console.enable=false
       DONT_GEN_SSL_CERT: "YES"
+      # Collabora holt und speichert jedes Dokument selbst per HTTPS bei
+      # wopi.<domain> und prüft dabei das Zertifikat (ssl_verification oben).
+      # Ohne die lokale CA scheiterte das bei jedem Dokument: Der Editor blieb
+      # leer, im Log stand "SSL verification warning (handshake): unable to get
+      # local issuer certificate" und "CheckFileInfo returned 0".
+      # SSL_CERT_FILE statt --o:ssl.ca_file_path: Letzteres gilt nur für
+      # Collaboras eigenen TLS-Server und ändert hier nachweislich nichts.
+      SSL_CERT_FILE: /certs/ca-bundle.crt
       username: ${COLLABORA_ADMIN_USER:-admin}
       password: ${COLLABORA_ADMIN_PASSWORD:?}
     volumes:
       - /run/current-system/sw/share/X11/fonts/:/usr/share/fonts/truetype/more:ro
+      # System-CAs + lokale CA, siehe SSL_CERT_FILE oben.
+      - /var/lib/apphost-ca/ca-bundle.crt:/certs/ca-bundle.crt:ro
     # Collabora sandboxt jeden Dokument-Prozess SELBST (eigene Mount-/PID-
     # Namespaces + chroot pro Dokument) und braucht dafür SYS_ADMIN, SYS_CHROOT
     # und MKNOD. Vorher stand hier nur "cap_add: [SYS_ADMIN]" OHNE cap_drop –
@@ -81,7 +91,11 @@ services:
       interval: 30s
       timeout: 15s
       retries: 3
-      start_period: 60s
+      # Beim Aufwecken wartet der Browser, bis der Container "healthy" ist
+      # (sablier-collabora). Mit interval allein käme die erste Prüfung erst
+      # nach 30 s, obwohl Collabora meist nach wenigen Sekunden bereit ist.
+      start_period: 120s
+      start_interval: 2s
     entrypoint: ['/bin/bash', '-c']
     command: ['coolconfig generate-proof-key && /start-collabora-online.sh']
     labels:
@@ -124,9 +138,11 @@ services:
       # rate-limit/in-flight standen hier als einzigem Router im Stack nicht davor.
       # Collabora ist gleichzeitig der am schwächsten isolierte Container
       # (seccomp/apparmor unconfined, SYS_ADMIN) – ausgerechnet der war also
-      # ungedrosselt erreichbar. OpenCloud läuft mit denselben zwei
-      # Middlewares, der Editor kommt damit aus.
-      - "traefik.http.routers.collabora.middlewares=rate-limit@file,in-flight@file,collabora-headers,compress@file,sablier-collabora@file"
+      # ungedrosselt erreichbar. Mit dem allgemeinen rate-limit kam der Editor
+      # aber nicht aus: Er lädt beim Öffnen rund 300 Dateien auf einmal, gut
+      # 100 davon endeten mit 429 (fehlende Symbole). Deshalb ein eigenes,
+      # höheres Limit.
+      - "traefik.http.routers.collabora.middlewares=rate-limit-collabora@file,in-flight@file,collabora-headers,compress@file,sablier-collabora@file"
 
   # Beantwortet /hosting/discovery für Collabora, auch während es schläft.
   # Warum und wie: config/collabora-discovery/nginx.conf.

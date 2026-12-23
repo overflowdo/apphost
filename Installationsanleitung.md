@@ -1086,13 +1086,27 @@ curl -skI https://office.<domain>/hosting/discovery | grep -i x-discovery-cache 
 
 Dass Collabora im Schlaf nicht erreichbar ist, protokolliert `collabora-discovery` absichtlich nicht (es wäre alle 30 Sekunden eine Fehlerzeile). Steht im Log dagegen **„Discovery fehlgeschlagen“**, ging die Anfrage wirklich schief, meist weil der Cache leer ist: `docker start collabora` und etwa eine Minute warten, die nächste Abfrage füllt ihn.
 
-Danach in OpenCloud ein Dokument öffnen: Es erscheint kurz „Office wird gestartet“, dann der Editor. Klappt das nicht, `docker logs collaboration --tail 50` und `docker logs collabora-discovery` ansehen. Zurück zum Dauerbetrieb: die drei Sablier-Labels an `collabora` entfernen (siehe „Einen Dienst dauerhaft wach halten“).
+Danach in OpenCloud ein Dokument öffnen: Schläft Collabora, bleibt der Editor-Bereich beim ersten Mal einige Sekunden (auf schwacher Hardware bis zu 90) weiß, dann erscheint der Editor. Eine Warteseite wie bei den anderen Diensten gibt es hier absichtlich nicht: OpenCloud übergibt das Zugriffstoken für das Dokument per POST, und beim Neuladen der Warteseite ginge es verloren.
+
+**Der Editor bleibt leer oder meldet einen Fehler:**
+
+```bash
+docker logs collabora --since 15m 2>&1 | grep -iE 'ssl|CheckFileInfo' | tail -20
+docker logs collaboration --since 15m 2>&1 | grep -iE 'error|proof' | tail -20
+```
+
+- **`unable to get local issuer certificate`** (collabora): Collabora vertraut der lokalen CA nicht. Es holt die Dokumente per HTTPS bei `wopi.<domain>` und braucht dafür `/var/lib/apphost-ca/ca-bundle.crt` (`SSL_CERT_FILE` in `compose/cloud/collabora.yml`). `docker compose up -d --force-recreate collabora` hängt die Datei neu ein.
+- **`GetFile: … 127.0.0.1:9158: connect: connection refused`** (collaboration): Der Datendienst von OpenCloud nennt eine Adresse, die nur im eigenen Container gilt. `STORAGE_USERS_DATA_SERVER_URL` und `STORAGE_USERS_HTTP_ADDR` in `compose/cloud/opencloud.yml` müssen gesetzt sein; `docker compose up -d opencloud` übernimmt sie.
+- **`ProofKeys verification failed`** (collaboration): collaboration kennt noch den Signaturschlüssel eines früheren Collabora-Containers. Er wird nach einer Minute neu geholt; sonst `docker restart collaboration`.
+- **Nichts davon:** `docker logs collabora-discovery` ansehen und prüfen, ob der Browser `https://office.<domain>` ohne Zertifikatswarnung öffnet. In einem eingebetteten Fenster zeigt er die Warnung nicht zum Wegklicken an.
+
+Zurück zum Dauerbetrieb: die drei Sablier-Labels an `collabora` entfernen (siehe „Einen Dienst dauerhaft wach halten“).
 
 ### Wie es abläuft
 
 1. **Einschlafen:** Gibt es für eine Gruppe die oben genannte Zeit keine Anfrage über Traefik, stoppt Sablier alle Container der Gruppe. Ihr RAM ist frei.
 2. **Aufwecken:** Ruft jemand z. B. `https://photos.<domain>` auf, fragt Traefik bei Sablier nach. Sablier startet die Gruppe (zuerst die `depends_on`-Abhängigkeiten, z. B. Postgres vor Immich) und wartet, bis die Container `healthy` sind.
-   - **Browser** sehen in der Zeit eine Warteseite, die sich selbst neu lädt.
+   - **Browser** sehen in der Zeit eine Warteseite, die sich selbst neu lädt (außer bei Collabora, siehe oben).
    - **Apps** (Immich-/Jellyfin-App) und Anfragen aus einer schon offenen Seite werden bis zu 25 s festgehalten. Dauert der Start länger, bekommen sie einen 504 und versuchen es von selbst erneut – der Start läuft im Hintergrund weiter.
 3. **Wach bleiben:** Jede Anfrage verlängert die Zeit. Ein laufender Film hält Jellyfin wach, weil der Player alle paar Sekunden den Fortschritt meldet.
 

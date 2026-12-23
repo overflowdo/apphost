@@ -57,6 +57,14 @@ http:
         average: 50
         burst: 100
         period: 1s
+    # Nur für Collabora (compose/cloud/collabora.yml): Der Editor lädt beim
+    # Öffnen rund 300 kleine Dateien auf einmal, fast alles Symbole. Mit
+    # rate-limit (Burst 100) endeten gut 100 davon mit 429.
+    rate-limit-collabora:
+      rateLimit:
+        average: 100
+        burst: 600
+        period: 1s
     # Strenger, für Endpunkte, an denen wirklich Zugangsdaten geprüft werden.
     # Angewendet auf eigene Router mit PathPrefix (Authelia /api/firstfactor,
     # Vaultwarden /identity/connect/token) – NICHT auf die kompletten Hosts:
