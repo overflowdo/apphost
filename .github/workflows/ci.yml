@@ -145,6 +145,11 @@ jobs:
           docker run --rm -v "$PWD/config/prometheus:/etc/prometheus:ro" \
             --entrypoint promtool prom/prometheus:v3.12.0 \
             check rules /etc/prometheus/rules/alerts.yml
+          # Syntax allein genügt nicht: TraefikHighErrorRate war gültig, hat
+          # aber jeden einzelnen 5xx gemeldet. Die Tests rechnen Beispiele durch.
+          docker run --rm -v "$PWD/config/prometheus:/etc/prometheus:ro" \
+            --entrypoint promtool prom/prometheus:v3.12.0 \
+            test rules /etc/prometheus/tests/traefik.test.yml
           docker run --rm -v "$PWD/config/prometheus:/etc/prometheus:ro" \
             --entrypoint promtool prom/prometheus:v3.12.0 \
             check config /etc/prometheus/prometheus.yml

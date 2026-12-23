@@ -815,12 +815,27 @@ Die Regeln stehen in `config/prometheus/rules/alerts.yml`, jeweils mit Begründu
 | `ContainerRestarting` | warning | mindestens zwei Neustarts in 30 min (Aufwecken durch Sablier und `up` zählen nicht) |
 | `ContainerUnhealthy` | warning | der Healthcheck schlägt seit 10 min fehl |
 | `OOMKill` | warning | der Kernel hat einen Prozess wegen Speichermangel beendet |
-| `TraefikHighErrorRate` | warning | mehr als 5 % der Antworten eines Routers sind 5xx |
+| `TraefikHighErrorRate` | warning | mehr als 5 % der Antworten eines Routers sind 5xx, bei mindestens 5 Fehlern in 5 min, 5 min lang ([was dann](#wenn-traefikhigherrorrate-meldet)) |
 | `CertificateExpiringSoon` / `…Critical` | warning / critical | Zertifikat läuft in weniger als 21 bzw. 7 Tagen ab |
 | `BackupOverdue` / `BackupCritical` | warning / critical | letztes Backup älter als 21 bzw. 35 Tage |
 | `BackupRotationStalled`, `BackupMetricMissing` | warning | eine Wechselplatte ist seit 70 Tagen nicht dran, bzw. es gibt keinen Backup-Zeitstempel |
 
 `OOMKill` nennt den Container nicht (dafür bräuchte cAdvisor zusätzliche Rechte). Welcher es war, zeigt `sudo journalctl -k --since '-1h' | grep -i oom`.
+
+### Wenn `TraefikHighErrorRate` meldet
+
+Einzelne Fehler und ein kurzer Schub (Neustart, Aufwecken durch Sablier) lösen den Alarm nicht aus. Meldet er, scheitern seit mindestens fünf Minuten immer wieder Anfragen. Welche das sind, steht im Access-Log von Traefik:
+
+```bash
+# Alle 5xx-Antworten eines Routers von heute (Uhrzeiten in UTC, Name aus der Meldung):
+sudo cat /var/log/traefik/access.log | jq -rR --arg r 'opencloud@docker' \
+  'fromjson? | select(.RouterName == $r and .DownstreamStatus >= 500)
+   | [.StartUTC[0:19], .DownstreamStatus, .RequestMethod, (.RequestPath | split("?")[0]), "\(.Duration / 1e6 | round) ms"] | @tsv'
+```
+
+`502` heißt meist, dass Traefik den Container nicht erreicht hat oder die Verbindung abbrach, `504`, dass er nicht rechtzeitig geantwortet hat. `500` und `503` kommen in der Regel vom Dienst selbst; dann hilft `docker logs --since 1h <container>`. Das Log wird täglich rotiert, der Vortag liegt in `access.log.1`.
+
+Bis zum 23.12.2026 meldete der Alarm fälschlich jeden einzelnen 5xx-Fehler. Beispiele für beide Fälle rechnet die CI in `config/prometheus/tests/traefik.test.yml` durch; wer die Regel ändert, passt sie dort an.
 
 ### Wenn das RAM-Limit eines Containers zu knapp ist
 
@@ -1132,7 +1147,7 @@ Erst durch Authelia bzw. das Rate-Limit, dann Sablier: Anfragen, die ohnehin abg
 - **Erster Aufruf dauert länger:** Jellyfin braucht typischerweise 20–60 s, Immich (vier Container, Postgres) eher 30–90 s.
 - **Hintergrundaufgaben laufen nur im Wachzustand:** Immichs nächtliche Jobs (Thumbnails, Gesichter, Smart Search) sowie Jellyfins geplante Bibliotheks-Scans laufen nur, wenn der Dienst gerade wach ist.
 - **Homepage:** Der Statuspunkt der schlafenden Dienste ist **orange**, solange sie schlafen (oder gerade aufwachen), grün, wenn sie wach sind, und rot nur, wenn ein wacher Dienst einen Fehler meldet. Die Abfrage läuft über den kleinen Dienst **`sablier-status`** (nginx, ca. 10 MB, `config/sablier-status/nginx.conf`): Er fragt den Container direkt, nicht über Traefik, und weckt deshalb nichts. Ist der Container nicht erreichbar, antwortet er mit dem Code 555, den `config/homepage/custom.css` orange färbt (Tooltip „HTTP-Status 555“). Ein Container, der beim Start immer wieder abstürzt, sieht dort genauso aus wie ein schlafender; dafür gibt es den Alert `TargetDownWhileAwake`. Ein Klick auf die Kachel weckt den Dienst.
-- **Monitoring:** Für schlafende Container gibt es keinen `ContainerDown`-Alert (er wäre im Schlaf immer an). Stattdessen meldet `TargetDownWhileAwake`, wenn Immich oder Grafana **wach** sind, aber nicht antworten. Beim Aufwachen können kurz 504-Antworten auftauchen (`TraefikHighErrorRate`).
+- **Monitoring:** Für schlafende Container gibt es keinen `ContainerDown`-Alert (er wäre im Schlaf immer an). Stattdessen meldet `TargetDownWhileAwake`, wenn Immich oder Grafana **wach** sind, aber nicht antworten. Beim Aufwachen können kurz 504-Antworten auftauchen; `TraefikHighErrorRate` meldet sie erst, wenn sie fünf Minuten lang anhalten.
 - **Datenbank-Backup:** `backup-db` (02:30) weckt `immich-postgres` für den Dump selbst auf; Sablier legt es danach wieder schlafen. Die SQLite-Dumps (Grafana, Lyftr) lesen direkt aus dem Volume und funktionieren auch im Schlaf.
 - **Restore:** `restore-db` für Immich verlangt ein laufendes `immich-postgres` – vorher `docker start immich-postgres`.
 

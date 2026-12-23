@@ -106,7 +106,8 @@ beiden Seiten übereinstimmen, sonst `invalid_client` beim Token-Abruf:
   PRs laufen dort in Merge-Konflikte. Vor dem Merge den aktuellen `main`
   hereinholen und die CI abwarten.
 - CI (`.github/workflows/ci.yml`): `docker compose config`, shellcheck,
-  yamllint, Nix-Parse, promtool, amtool, ContainerDown-Abgleich,
+  yamllint, Nix-Parse, promtool (samt Regel-Tests in
+  `config/prometheus/tests/`), amtool, ContainerDown-Abgleich,
   ntfy-Themen-Abgleich. Lokal mindestens `bash -n` und `shellcheck -e SC1091`
   auf geänderte Skripte.
 - `config/authelia/configuration.yml` ist ein Go-Template (`{{ env "…" }}`),
