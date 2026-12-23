@@ -116,7 +116,7 @@ groups:
       #
       # Diese Regel erkennt NUR den Totalausfall (cAdvisor meldet gar keine
       # Container mehr), nicht den Ausfall eines einzelnen Dienstes – dafür
-      # ist ContainerVanished darunter zuständig. Umbenannt, weil der alte Name
+      # sind die ContainerDown_*-Regeln darunter zuständig. Umbenannt, weil der alte Name
       # "ContainerDown" bei einem absent() über alle Container das Gegenteil
       # dessen versprach, was er tut.
       - alert: NoContainerMetrics

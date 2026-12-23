@@ -19,6 +19,7 @@ Traefik, Single-Sign-on über Authelia. Auf dem Host liegt das Repo unter
 | Wenn du … | … dann auch |
 | --- | --- |
 | einen Alias in `nixos/configuration.nix` (`environment.shellAliases`) anlegst | `scripts/help.sh` und die Alias-Tabelle in Kapitel 10 der Installationsanleitung |
+| eine Alarmregel hinzufügst/umbenennst/entfernst | die Tabelle „Welche Alarme es gibt“ in Kapitel 10 der Installationsanleitung |
 | einen Dienst mit Dauerbetrieb hinzufügst/entfernst | `ContainerDown_*`-Regel in `config/prometheus/rules/alerts.yml` (die CI gleicht ab) |
 | eine per Bind-Mount eingehängte Secret-Datei hinzufügst | `scripts/ensure-secrets.sh` und die `touch`-Listen in `.github/workflows/ci.yml` (zwei Stellen) |
 | ein ntfy-Thema hinzufügst/umbenennst | `config/ntfy/topics.conf` (zentrale Liste, ACL kommt daraus; die CI gleicht ab) und den Absender |
@@ -45,6 +46,15 @@ Traefik, Single-Sign-on über Authelia. Auf dem Host liegt das Repo unter
   `/var/lib/docker/<basis>.<basis>/volumes`, nicht unter
   `/var/lib/docker/volumes`; Container-UIDs sind auf hohe Host-UIDs gemappt
   (darum sind manche Secret-Dateien 0644).
+- **RAM-Limits zählen gelesene Dateien mit**, auch das Programm selbst. Ein zu
+  kleines Limit führt oft nicht zum OOM-Kill, sondern zu ständigem Neu-Einlesen.
+  Erkennbar an `container_memory_events_max_total`, nicht am Prozentwert; der
+  Alarm dazu ist `ContainerMemoryThrashing`. Messwerte als Kommentar ans Limit.
+- **cAdvisor nicht unter v0.56.0** und nur von `ghcr.io`: v0.54/v0.55 liefern
+  hier keine Container-Namen, dann feuern alle `ContainerDown_*`-Alarme.
+- **Alarme nur auf Metriken, die es hier gibt.** `container_restart_count` und
+  `traefik_service_server_up` fehlen, `container_oom_events_total` bleibt 0;
+  solche Regeln bestehen die CI, lösen aber nie aus.
 - **`.env` wird von drei Parsern gelesen** (`docker compose`, `source`, `grep`).
   Werte mit Sonderzeichen in einfachen Anführungszeichen, nie `$$`.
 - **Zertifikate:** Ohne echte Domain gibt es eine lokale CA
@@ -67,12 +77,18 @@ beiden Seiten übereinstimmen, sonst `invalid_client` beim Token-Abruf:
 - **OpenCloud und `idm.boltdb`:** Der eingebaute IdP von OpenCloud ist
   abgeschaltet (`OC_EXCLUDE_RUN_SERVICES: idp`). Er meldete sich mit einem
   Dienstkonto am internen Nutzerverzeichnis (IDM) an; dessen Passwort steht in
-  `idm.boltdb` im Volume `apphost_opencloud_config`, nicht in der `.env`.
+  `idm.boltdb` unter `/mnt/media/opencloud/idm/`, nicht in der `.env`.
   Passten beide nicht mehr zusammen, endete jeder Login mit
   „Unexpected HTTP response: 500“ (LDAP Result Code 49 für `uid=idp`). Das IDM
   läuft weiter (Autoprovisioning der Konten). Nicht wieder einschalten und
   Passwörter für interne OpenCloud-Dienste nicht nachträglich in der `.env`
-  ändern, ohne `idm.boltdb` mitzuziehen.
+  ändern, ohne `idm.boltdb` mitzuziehen. Zurücksetzen: „Wenn der
+  OpenCloud-Login klemmt“ in der Installationsanleitung.
+- **Refresh-Tokens der OpenCloud-Clients gelten 30 Tage**
+  (`lifespan: opencloud`, Authelias Standard sind 90 Minuten). Ein neuer
+  OpenCloud-Client braucht die Zeile auch: Die Android-App wiederholt ein
+  abgelaufenes Token im Sekundentakt, bis Authelia die IP des Geräts per
+  Rate-Limit sperrt, dann auch für den Browser.
 - Ein Authelia-Nutzer mit demselben Namen wie ein bestehendes OpenCloud-Konto
   landet in diesem Konto. Vaultwarden verknüpft über die **E-Mail-Adresse**.
 
