@@ -648,10 +648,24 @@ Standard-Nutzer ist `admin`. Am Handy per **DAVx5** einbinden (Basis-URL `https:
 
 **Vorhandenen Samsung-Kalender übernehmen:**
 
-1. Am Handy [Calendar Import-Export](https://f-droid.org/packages/org.sufficientlysecure.ical/) aus F-Droid installieren, den bisherigen Kalender auswählen (meist „Mein Kalender“ oder das Samsung-Konto) und als `.ics` exportieren.
+1. Am Handy [Fossify Calendar](https://f-droid.org/packages/org.fossify.calendar/) aus F-Droid installieren und den Kalenderzugriff erlauben. In den Einstellungen **CalDAV-Synchronisierung** einschalten und den bisherigen Samsung-Kalender auswählen (gemeint sind damit alle Kalender, die schon auf dem Handy liegen). Danach **Termine als ics-Datei exportieren** und dabei **Auch vergangene Termine exportieren** anhaken.
 2. Im Browser `https://cal.${DOMAIN}` öffnen, anmelden, auf das Hochladen-Symbol klicken und die `.ics`-Datei wählen. Daraus entsteht ein neuer Kalender.
 3. In DAVx5 die Kalenderliste aktualisieren und den neuen Kalender zum Synchronisieren anhaken.
 4. In der Samsung-Kalender-App den neuen Kalender beim Anlegen von Terminen als Standard wählen, sonst landen neue Termine weiter im alten. Den alten erst nur ausblenden und erst löschen, wenn alles da ist (besonders Serientermine und Geburtstage prüfen).
+
+**Wenn die Übernahme scheitert:**
+
+- **„Recurrence must include FREQ rule“ beim Export:** Der Fehler kommt von der App [Calendar Import-Export](https://github.com/SufficientlySecure/calendar-import-export/issues/76), vermutlich wegen eines Serientermins mit unvollständiger Wiederholungsregel. Stattdessen mit Fossify Calendar exportieren (Schritt 1).
+- **Radicale lehnt das Hochladen ab (400 Bad Request):** Den Grund nennt `docker logs radicale --since 5m`. Steht dort `'20240101' is not a valid DATE-TIME` (oder ein anderes Datum), enthält die Datei ein reines Datum, das nicht als solches gekennzeichnet ist (`VALUE=DATE` fehlt). Dieses PowerShell-Skript ergänzt die Kennzeichnung überall und schreibt eine zweite Datei mit `-neu`, das Original bleibt unverändert. Pfad in der ersten Zeile anpassen, dann die neue Datei hochladen:
+
+  ```powershell
+  $f = "$HOME\Downloads\termine.ics"
+  $t = [IO.File]::ReadAllText($f)
+  $t = $t -replace '(?m)^(EXDATE|RDATE|RECURRENCE-ID|DTSTART|DTEND)(?:;TZID=[^:;\r\n]+)?:(\d{8}(?:,\d{8})*)(?=\r?$)', '$1;VALUE=DATE:$2'
+  [IO.File]::WriteAllText($f.Replace('.ics','-neu.ics'), $t)
+  ```
+
+  Nachteil: Einzelne gelöschte Termine einer Serie **mit Uhrzeit** können wieder auftauchen, weil die Ausnahme danach nur noch ein Datum ohne Uhrzeit ist. Nach dem Hochladen also die Serientermine durchsehen.
 
 **Grocy (Vorratsverwaltung)** ist bewusst reduziert auf **Bestand** (inkl. Standorten Kühlschrank/Regal/Keller), **Verbrauchen/Kaufen**, **Einkaufsliste** und **Barcode-Scanner**. Nicht benötigte Module (Rezepte, Speiseplan, Hausarbeiten, Aufgaben, Batterien, Geräte, Kalender) sind **declarativ** über `config/grocy/config.php` abgeschaltet – die Datei wird read-only nach `/config/data/config.php` gemountet und von Grocy als Override vor `config-dist.php` geladen. Module (de)aktivieren = `FEATURE_FLAG_*` dort anpassen, dann:
 
