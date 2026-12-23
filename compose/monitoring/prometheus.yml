@@ -25,8 +25,9 @@ services:
       # Monitoring abschalten. Gebraucht hat es im Repo nichts (kein Skript,
       # kein Dienst ruft die Endpunkte auf; die Dashboards lesen nur
       # prometheus_config_last_reload_*-Metriken). Preis: eine geänderte
-      # prometheus.yml oder Regeldatei wird jetzt mit
-      # `docker compose restart prometheus` übernommen statt per Reload.
+      # prometheus.yml oder Regeldatei wird per SIGHUP übernommen statt per
+      # HTTP-Reload. Das macht `up` (scripts/stack-up.sh) bei jedem Lauf, von
+      # Hand: `docker kill -s HUP prometheus`.
       - "--no-web.enable-admin-api"
       - "--web.external-url=https://prometheus.${DOMAIN}"
       - "--log.level=warn"

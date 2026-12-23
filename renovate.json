@@ -59,7 +59,7 @@
       "matchUpdateTypes": ["patch"],
       "matchPackageNames": [
         "prom/node-exporter",
-        "gcr.io/cadvisor/cadvisor",
+        "ghcr.io/google/cadvisor",
         "oliver006/redis_exporter",
         "grafana/alloy",
         "nginxinc/nginx-unprivileged",

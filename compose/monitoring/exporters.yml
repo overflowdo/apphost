@@ -44,7 +44,22 @@ services:
     labels:
       - "traefik.enable=false"
   cadvisor:
-    image: gcr.io/cadvisor/cadvisor:v0.55.1@sha256:3de2bd5203120b866d74a9b283b2ffb8ec382fbf9dc321814700c6ea6f44ec57
+    # ghcr.io, nicht mehr gcr.io: dort endet cAdvisor bei v0.55.1, neuere
+    # Versionen erscheinen nur noch auf ghcr.io. Renovate hätte also nie ein
+    # Update angeboten.
+    #
+    # NICHT unter v0.56.0 zurückgehen: v0.54/v0.55 öffnen beim Registrieren der
+    # Docker-Factory immer /run/containerd/containerd.sock, auch wenn Docker gar
+    # nicht den containerd-Snapshotter nutzt. Der Socket ist hier absichtlich
+    # nicht eingehängt (er wäre Host-Root). Im Log steht dann einmalig
+    #   Registration of the docker container factory failed: unable to create
+    #   containerd client
+    # und cAdvisor läuft "gesund" weiter, aber ohne name-Label an den Metriken:
+    # ALLE ContainerDown_*-Alarme feuern, obwohl jeder Container läuft.
+    # Neuere Versionen brauchen den Socket nur beim Storage Driver "overlayfs"
+    # (containerd-Snapshotter). Der ist mit userns-remap ausgeschlossen, siehe
+    # nixos/modules/docker.nix.
+    image: ghcr.io/google/cadvisor:v0.61.1@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916
     container_name: cadvisor
     restart: unless-stopped
     runtime: runc
@@ -77,7 +92,7 @@ services:
     # cAdvisor kommt ohne den Mount sauber hoch: manager.New() prüft
     # os.Stat("/rootfs/proc") und setzt bei Abwesenheit inHostNamespace = true,
     # womit machine.Info() /proc/cpuinfo direkt liest statt /rootfs/proc/cpuinfo
-    # (cadvisor v0.54.1, manager/manager.go:185-187, machine/info.go:57-63).
+    # (cadvisor v0.61.1, lib/manager/manager.go:198-200, lib/machine/info.go:56-63).
     volumes:
       - /sys:/sys:ro
       - /var/lib/docker:/var/lib/docker:ro
