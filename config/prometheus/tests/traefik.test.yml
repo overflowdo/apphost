@@ -1,0 +1,93 @@
+# Tests für TraefikHighErrorRate, laufen in der CI (Job "Dienst-Konfigurationen"):
+#   promtool test rules config/prometheus/tests/traefik.test.yml
+#
+# "check rules" prüft nur die Syntax. Die alte Regel bestand das, teilte aber
+# jede Zeitreihe durch sich selbst und meldete dadurch jeden einzelnen 5xx.
+#
+# Liegt bewusst NICHT in rules/: prometheus.yml lädt dort jede *.yml als
+# Regeldatei, und Prometheus würde an dieser hier beim Start scheitern.
+rule_files:
+  - ../rules/alerts.yml
+evaluation_interval: 1m
+tests:
+  # Ein einzelner 502 unter vielen erfolgreichen Anfragen (Fehlalarm vom
+  # 23.12.2026 mit opencloud@docker).
+  - name: einzelner Fehler bei normalem Betrieb
+    interval: 1m
+    input_series:
+      - series: 'traefik_router_requests_total{router="opencloud@docker",service="opencloud@docker",code="200",method="GET",protocol="http"}'
+        values: "0+60x30"
+      - series: 'traefik_router_requests_total{router="opencloud@docker",service="opencloud@docker",code="502",method="GET",protocol="http"}'
+        values: "0x10 1x20"
+    alert_rule_test: &nie
+      - {eval_time: 11m, alertname: TraefikHighErrorRate, exp_alerts: []}
+      - {eval_time: 13m, alertname: TraefikHighErrorRate, exp_alerts: []}
+      - {eval_time: 14m, alertname: TraefikHighErrorRate, exp_alerts: []}
+      - {eval_time: 16m, alertname: TraefikHighErrorRate, exp_alerts: []}
+      - {eval_time: 18m, alertname: TraefikHighErrorRate, exp_alerts: []}
+      - {eval_time: 20m, alertname: TraefikHighErrorRate, exp_alerts: []}
+  # Ruhiger Dienst: 2 von 10 Anfragen scheitern. Der Anteil liegt über 5 %,
+  # die Mindestzahl an Fehlern hält den Alarm zurück.
+  - name: wenige Fehler bei wenig Verkehr
+    interval: 1m
+    input_series:
+      - series: 'traefik_router_requests_total{router="grocy@docker",service="grocy@docker",code="200",method="GET",protocol="http"}'
+        values: "0+2x30"
+      - series: 'traefik_router_requests_total{router="grocy@docker",service="grocy@docker",code="500",method="GET",protocol="http"}'
+        values: "0x10 1x3 2x17"
+    alert_rule_test: *nie
+  # Neustart: 40 Fehler innerhalb einer Minute, danach ist Ruhe.
+  - name: kurzer Schub durch einen Neustart
+    interval: 1m
+    input_series:
+      - series: 'traefik_router_requests_total{router="opencloud@docker",service="opencloud@docker",code="200",method="GET",protocol="http"}'
+        values: "0+10x30"
+      - series: 'traefik_router_requests_total{router="opencloud@docker",service="opencloud@docker",code="502",method="GET",protocol="http"}'
+        values: "0x10 40x20"
+    alert_rule_test: *nie
+  # Viele Fehler, aber nur rund 3 % aller Antworten.
+  - name: Anteil unter der Schwelle
+    interval: 1m
+    input_series:
+      - series: 'traefik_router_requests_total{router="immich@docker",service="immich@docker",code="200",method="GET",protocol="http"}'
+        values: "0+97x30"
+      - series: 'traefik_router_requests_total{router="immich@docker",service="immich@docker",code="500",method="GET",protocol="http"}'
+        values: "0+3x30"
+    alert_rule_test: *nie
+  # Echte Störung: 20 % Fehler, verteilt auf zwei Methoden und Codes. Es muss
+  # genau EIN Alarm je Router kommen, und nur für den betroffenen.
+  - name: anhaltende Störung
+    interval: 1m
+    input_series:
+      - series: 'traefik_router_requests_total{router="opencloud@docker",service="opencloud@docker",code="200",method="GET",protocol="http"}'
+        values: "0+8x30"
+      - series: 'traefik_router_requests_total{router="opencloud@docker",service="opencloud@docker",code="502",method="GET",protocol="http"}'
+        values: "0+1x30"
+      - series: 'traefik_router_requests_total{router="opencloud@docker",service="opencloud@docker",code="500",method="PROPFIND",protocol="http"}'
+        values: "0+1x30"
+      - series: 'traefik_router_requests_total{router="grocy@docker",service="grocy@docker",code="200",method="GET",protocol="http"}'
+        values: "0+8x30"
+    alert_rule_test:
+      - {eval_time: 3m, alertname: TraefikHighErrorRate, exp_alerts: []}
+      - eval_time: 15m
+        alertname: TraefikHighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: warning, router: opencloud@docker}
+            exp_annotations:
+              summary: "Traefik hohe Fehlerrate: opencloud@docker"
+              description: "20% der Antworten in den letzten 5 Minuten waren 5xx. Welche Anfragen: Installationsanleitung, Kapitel 10, „Wenn TraefikHighErrorRate meldet“."
+  # Kaum Verkehr, aber alles scheitert: Eine Mindestzahl an ANFRAGEN würde das
+  # verschweigen, die Mindestzahl an FEHLERN nicht.
+  - name: Totalausfall bei wenig Verkehr
+    interval: 1m
+    input_series:
+      - series: 'traefik_router_requests_total{router="radicale@docker",service="radicale@docker",code="502",method="GET",protocol="http"}'
+        values: "0+2x30"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: TraefikHighErrorRate
+        exp_alerts:
+          - exp_labels: {severity: warning, router: radicale@docker}
+            exp_annotations:
+              summary: "Traefik hohe Fehlerrate: radicale@docker"
+              description: "100% der Antworten in den letzten 5 Minuten waren 5xx. Welche Anfragen: Installationsanleitung, Kapitel 10, „Wenn TraefikHighErrorRate meldet“."

@@ -447,13 +447,26 @@ groups:
   # Traefik-Alarme
   - name: traefik
     rules:
+      # sum by (router) auf BEIDEN Seiten: Ohne die Summe teilt Prometheus jede
+      # Zeitreihe durch die mit denselben Labels, also auch demselben code. Das
+      # Ergebnis war immer 1 (100 %), und jeder einzelne 5xx löste aus.
+      # Mindestens 5 FEHLER in 5 min, nicht eine Mindestzahl an Anfragen: Bei
+      # wenig Verkehr wäre sonst schon ein Fehler über 5 %, ein komplett toter
+      # Dienst mit wenigen Aufrufen fiele dagegen durchs Raster.
+      # for: 5m, weil ein einmaliger Schub (Neustart, Aufwecken durch Sablier)
+      # im 5-Minuten-Fenster rund 4 Minuten lang sichtbar bleibt.
+      # Getestet in config/prometheus/tests/traefik.test.yml.
       - alert: TraefikHighErrorRate
-        expr: rate(traefik_router_requests_total{code=~"5.."}[5m]) / rate(traefik_router_requests_total[5m]) > 0.05
-        for: 2m
+        expr: |
+          sum by (router) (rate(traefik_router_requests_total{code=~"5.."}[5m]))
+            / sum by (router) (rate(traefik_router_requests_total[5m])) > 0.05
+          and sum by (router) (increase(traefik_router_requests_total{code=~"5.."}[5m])) >= 5
+        for: 5m
         labels:
           severity: warning
         annotations:
           summary: "Traefik hohe Fehlerrate: {{ $labels.router }}"
+          description: "{{ $value | humanizePercentage }} der Antworten in den letzten 5 Minuten waren 5xx. Welche Anfragen: Installationsanleitung, Kapitel 10, „Wenn TraefikHighErrorRate meldet“."
       # KEIN Alarm auf traefik_service_server_up: Traefik setzt die Metrik nur für
       # Services mit eigenem Healthcheck (loadbalancer.healthcheck), und den hat
       # hier keiner. "TraefikServiceDown" stand deshalb wirkungslos da. Den Fall
