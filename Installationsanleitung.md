@@ -1127,6 +1127,12 @@ docker logs collaboration --since 15m 2>&1 | grep -iE 'error|proof' | tail -20
 - **`unable to get local issuer certificate`** (collabora): Collabora vertraut der lokalen CA nicht. Es holt die Dokumente per HTTPS bei `wopi.<domain>` und braucht dafür `/var/lib/apphost-ca/ca-bundle.crt` (`SSL_CERT_FILE` in `compose/cloud/collabora.yml`). `docker compose up -d --force-recreate collabora` hängt die Datei neu ein.
 - **`GetFile: … 127.0.0.1:9158: connect: connection refused`** (collaboration): Der Datendienst von OpenCloud nennt eine Adresse, die nur im eigenen Container gilt. `STORAGE_USERS_DATA_SERVER_URL` und `STORAGE_USERS_HTTP_ADDR` in `compose/cloud/opencloud.yml` müssen gesetzt sein; `docker compose up -d opencloud` übernimmt sie.
 - **`ProofKeys verification failed`** (collaboration): collaboration kennt noch den Signaturschlüssel eines früheren Collabora-Containers. Er wird nach einer Minute neu geholt; sonst `docker restart collaboration`.
+- **„Failed to establish socket connection“, danach weiß, nach kurzem Warten geht es wieder:** Traefik hat die Verbindung des Editors abgewiesen. Status 429 in der folgenden Ausgabe heißt, dass eine der Grenzen `rate-limit-collabora` oder `in-flight-collabora` (`config/traefik/dynamic/middlewares.yml`) zu niedrig ist:
+
+  ```bash
+  sudo tail -20000 /var/log/traefik/access.log | jq -rR 'fromjson? | select(.RequestHost // "" | startswith("office.")) | [.DownstreamStatus, (.RequestPath | .[0:20])] | @tsv' | sort | uniq -c | sort -rn | head
+  ```
+
 - **Nichts davon:** `docker logs collabora-discovery` ansehen und prüfen, ob der Browser `https://office.<domain>` ohne Zertifikatswarnung öffnet. In einem eingebetteten Fenster zeigt er die Warnung nicht zum Wegklicken an.
 
 Zurück zum Dauerbetrieb: die drei Sablier-Labels an `collabora` entfernen (siehe „Einen Dienst dauerhaft wach halten“).
