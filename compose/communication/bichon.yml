@@ -3,7 +3,7 @@ volumes:
   bichon_data: {name: apphost_bichon_data}
 services:
   bichon:
-    image: rustmailer/bichon:1.6.2@sha256:1f15a8e3d64589f2a0d6e486004eb54f345741de6e7d3589d961a07c22ca8e00
+    image: rustmailer/bichon:2.4.9@sha256:15a9b1bfbcfb3ac2b4274b90caa287702bfb81cc883e6c4458294182686704a1
     container_name: bichon
     restart: unless-stopped
     runtime: runc
