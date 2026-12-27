@@ -210,9 +210,16 @@ restore_postgres() {
     # Wartungsdatenbank "postgres" gefahren – er legt Rollen und die Datenbank
     # immich selbst wieder an. ON_ERROR_STOP=1, damit ein Fehler nicht
     # stillschweigend eine halb wiederhergestellte Datenbank hinterlässt.
+    #
+    # Der Dump will auch die Rolle löschen und neu anlegen, mit der wir gerade
+    # angemeldet sind. Das lehnt Postgres ab ("current user cannot be dropped"),
+    # und wegen ON_ERROR_STOP endete der Restore dort: Die alte Datenbank war
+    # schon gelöscht, die neue noch nicht angelegt. Beide Zeilen deshalb
+    # auslassen; das ALTER ROLE danach setzt Rechte und Passwort trotzdem.
     if [[ "$DRY_RUN" == true ]]; then
         note "[dry-run] decode_dump | docker exec -i $PG_NAME psql -v ON_ERROR_STOP=1 …"
     elif decode_dump "$dump" \
+           | sed -e '/^DROP ROLE IF EXISTS immich;$/d' -e '/^CREATE ROLE immich;$/d' \
            | docker exec -i "$PG_NAME" sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' >/dev/null; then
         note "eingespielt."
     else
