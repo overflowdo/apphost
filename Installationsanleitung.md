@@ -799,7 +799,7 @@ Am Handy: ntfy-App installieren, Server `https://ntfy.<domain>` mit Nutzer `admi
 1. Thema und Zugangsdaten erzeugen, betroffene Container neu anlegen:
 
    ```bash
-   regen-secrets
+   cd /opt/monorepo && bash scripts/update-secrets-ntfy.sh
    docker compose up -d --force-recreate ntfy alertmanager apprise
    ```
 
