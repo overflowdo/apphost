@@ -3,9 +3,10 @@ volumes:
   immich_postgres: {name: apphost_immich_postgres}
   immich_redis: {name: apphost_immich_redis}
   immich_ml_cache: {name: apphost_immich_ml_cache}
+  immich_cache: {name: apphost_immich_cache}
 services:
   immich-server:
-    image: ghcr.io/immich-app/immich-server:v2.7.5@sha256:c15bff75068effb03f4355997d03dc7e0fc58720c2b54ad6f7f10d1bc57efaa5
+    image: ghcr.io/immich-app/immich-server:v4.0.1@sha256:f77527b0defb6cb2a031913d654664096258383d80888cae77c15661b9593907
     container_name: immich-server
     restart: unless-stopped
     runtime: runc
@@ -23,6 +24,10 @@ services:
       traefik-public: {}
     volumes:
       - /mnt/media/immich:/data
+      # Seit v4 erwartet Immich hier einen eigenen Cache für Daten, die es
+      # jederzeit neu laden kann. Bewusst ein Volume und nicht /mnt/media: der
+      # Cache soll auf die schnelle Systemplatte, nicht auf die USB-Platte.
+      - immich_cache:/cache
       - /etc/localtime:/etc/localtime:ro
       - /var/lib/apphost-ca/local-ca.crt:/certs/local-ca.crt:ro
     environment:
@@ -37,6 +42,14 @@ services:
       UPLOAD_LOCATION: /data
       MACHINE_LEARNING_URL: http://immich-machine-learning:3003
       LOG_LEVEL: warn
+      # Benachrichtigungen (geteilte Alben) über Apprise an ntfy. Bewusst hier
+      # statt in der Admin-UI, damit eine Neuinstallation sie mitbringt; in der
+      # UI erscheinen die Felder deshalb gesperrt. Einschalten muss sie jeder
+      # Nutzer selbst: Kontoeinstellungen, siehe „Push-Benachrichtigungen“ in
+      # Kapitel 10 der Installationsanleitung.
+      IMMICH_CONFIG_NOTIFICATIONS_APPRISE_ENABLED: "true"
+      IMMICH_CONFIG_NOTIFICATIONS_APPRISE_URL: http://apprise:8000
+      IMMICH_CONFIG_NOTIFICATIONS_APPRISE_CONFIG_ID: immich
       TZ: Europe/Berlin
       IMMICH_TELEMETRY_INCLUDE: all
       # OIDC-Login gegen Authelia über die lokale CA vertrauen (Node)
@@ -64,8 +77,64 @@ services:
       - "traefik.http.routers.immich.entrypoints=websecure"
       - "traefik.http.services.immich.loadbalancer.server.port=2283"
       - "traefik.http.routers.immich.middlewares=default-chain@file,sablier-immich@file"
+  # Übersetzer zwischen Immich und ntfy: Immich spricht seit v4 nur Apprise.
+  # Kein Traefik-Router, erreichbar ist er nur aus den beiden internen Netzen.
+  apprise:
+    image: caronc/apprise:2.4.0@sha256:f45f635d939ec647b5f99a410020ee8fc17eea122290137072d3b5825af0703f
+    container_name: apprise
+    restart: unless-stopped
+    runtime: runc
+    networks:
+      media-network: {}
+      communication-network: {} # hier hängt ntfy
+    volumes:
+      # Ziel-URL samt ntfy-Passwort, erzeugt von scripts/update-secrets-ntfy.sh.
+      # Der Dateiname ist die Config-ID (APPRISE_STATEFUL_MODE=simple).
+      - ../../secrets/apprise_immich.cfg:/config/immich.cfg:ro
+    environment:
+      TZ: Europe/Berlin
+      APPRISE_STATEFUL_MODE: simple
+      APPRISE_WORKER_COUNT: "1" # sonst 2 x CPU + 1 Prozesse
+      APPRISE_API_ONLY: "yes"
+      # Die Docker-Netze hier haben kein IPv6. Ist es im Kernel ganz aus, startet
+      # das nginx im Image sonst gar nicht erst.
+      IPV4_ONLY: "yes"
+      # Sonst gäbe /get/immich jedem Container im Netz das ntfy-Passwort heraus.
+      # Nebenwirkung: Immich kann die Tags nicht auflisten, man tippt ihn ein.
+      APPRISE_CONFIG_LOCK: "yes"
+      APPRISE_ATTACH_SIZE: "0"
+      APPRISE_REMINDER_ENABLED: "no"
+      APPRISE_PRUNE_ENABLED: "no"
+      APPRISE_ALLOW_SERVICES: ntfy
+    user: "1000:1000"
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      # Das Image deklariert diese Pfade als Volumes. Ohne tmpfs legte Docker
+      # bei jedem Neuerzeugen drei namenlose Volumes an, die liegen bleiben.
+      - /config:size=16m,mode=1777
+      - /attach:size=16m,mode=1777
+      - /plugin:size=1m,mode=1777
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 256M}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8000/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    labels:
+      # Schläft mit Immich: Meldungen entstehen nur, wenn Immich wach ist.
+      # ready-on-start: Die Fotos sollen nicht auf den Benachrichtiger warten.
+      - "sablier.enable=true"
+      - "sablier.group=immich"
+      - "sablier.ready-on-start=true"
+      - "traefik.enable=false"
   immich-machine-learning:
-    image: ghcr.io/immich-app/immich-machine-learning:v2.7.5@sha256:a2501141440f10516d329fdfba2c68082e19eb9ba6016c061ac80d23beadf7f3
+    image: ghcr.io/immich-app/immich-machine-learning:v4.0.1@sha256:0d8d2f2fcb6da353f4b1ed033300f96748b4a22153bea0d7c47f95053637ccc5
     container_name: immich-ml
     restart: unless-stopped
     runtime: runc
@@ -97,7 +166,12 @@ services:
       - "sablier.ready-on-start=true"
       - "traefik.enable=false"
   immich-postgres:
-    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
+    # Umschaltbar über die .env, weil Image und Datenbestand zusammenpassen
+    # müssen: Postgres 19 startet nicht auf Daten von Postgres 14, und ein
+    # `git pull` darf das nicht nebenbei auslösen. Den Wechsel auf 19 macht man
+    # bewusst und einmalig, Ablauf und Rückweg: „Immich: Postgres 14 auf 19“ in
+    # Kapitel 14 der Installationsanleitung.
+    image: ${IMMICH_POSTGRES_IMAGE:-ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23}
     container_name: immich-postgres
     restart: unless-stopped
     runtime: runc
@@ -115,7 +189,9 @@ services:
     cap_add: [SETUID, SETGID, DAC_OVERRIDE, CHOWN]
     deploy:
       resources:
-        limits: {cpus: "2.0", memory: 1G}
+        # 2G ist Immichs Mindestwert für Postgres, wenn ein Limit gesetzt ist
+        # (docs.immich.app/install/requirements). Vorher stand hier 1G.
+        limits: {cpus: "2.0", memory: 2G}
         reservations: {memory: 256M}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U immich -d immich"]

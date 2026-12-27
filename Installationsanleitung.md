@@ -790,8 +790,30 @@ Alle Meldungen des Hosts gehen an ntfy auf `https://ntfy.<domain>` (Login `admin
 | `apphost-critical` | high | Alertmanager (`severity: critical`), `scripts/notify-failure.sh` (fehlgeschlagene systemd-Dienste) |
 | `apphost-warnings` | default | Alertmanager (`severity: warning`), gebündelt |
 | `apphost-info` | low | `scripts/media-backup.sh` („Backup fertig“, Platte kann ab) |
+| `apphost-immich` | default | Immich über Apprise: Einladung in ein geteiltes Album, neue Fotos darin |
 
 Am Handy: ntfy-App installieren, Server `https://ntfy.<domain>` mit Nutzer `admin` hinzufügen und die Themen abonnieren. Tipp: `apphost-info` in der App auf „stumm“ oder niedrige Priorität stellen, `apphost-critical` laut lassen. Mit lokaler CA muss das CA-Zertifikat auf dem Handy installiert sein. Ein neues Thema: Zeile in `topics.conf`, Absender anpassen (Alertmanager-Receiver oder Skript), dann `regen-secrets` und `docker compose up -d --force-recreate ntfy alertmanager`.
+
+**Meldungen aus Immich:** Immich spricht nicht direkt mit ntfy, sondern über den kleinen Dienst `apprise` (`compose/media/immich.yml`), der mit Immich schläft und aufwacht. Gemeldet werden nur Einladungen in geteilte Alben und neue Fotos in geteilten Alben; Fehler oder neue Uploads meldet Immich darüber nicht. Einmalig einrichten:
+
+1. Thema und Zugangsdaten erzeugen, betroffene Container neu anlegen:
+
+   ```bash
+   cd /opt/monorepo && bash scripts/update-secrets-ntfy.sh
+   docker compose up -d --force-recreate ntfy alertmanager apprise
+   ```
+
+2. In der ntfy-App das Thema `apphost-immich` abonnieren.
+3. In Immich unter _Kontoeinstellungen → Benachrichtigungen → Apprise_ einschalten, als Ziel den Tag des Administrators wählen und `alben` eintippen. Das macht jeder Nutzer für sich. Die Tag-Liste bleibt leer, weil Apprise seine Konfiguration nicht herausgibt (sie enthält das ntfy-Passwort).
+
+Der Link in der Meldung zeigt auf `my.immich.app`, solange in Immich unter _Administration → Einstellungen → Server_ keine externe Domain (`https://photos.<domain>`) eingetragen ist.
+
+Alle Nutzer teilen sich das eine Thema: Wer es abonniert hat, sieht auch die Meldungen der anderen. Testen ohne Immich:
+
+```bash
+docker start apprise && sleep 15
+docker exec apprise curl -sS -d 'tag=alben&title=Test&body=Hallo' http://localhost:8000/notify/immich
+```
 
 **Viele „Container läuft nicht“-Meldungen gleichzeitig?** Dann laufen die Container meist, nur cAdvisor sieht ihre Namen nicht. Der Alarm `NoContainerMetrics` steht dafür und unterdrückt die einzelnen `ContainerDown_*`-Meldungen. Prüfen mit `docker ps` und `docker logs cadvisor 2>&1 | grep 'docker container factory'`; dort muss `successfully` stehen.
 
@@ -959,6 +981,94 @@ RenovateBot überwacht kontinuierlich das Repository und erkennt neue Versionen 
 >
 > Die Trennlinie ist der Zustand: Dienste ohne eigene Daten lassen sich mit einem Tag zurück zurückrollen, alles andere nicht.
 
+### Immich: von 2.7.5 auf 4.0.1
+
+Der Sprung überspringt Version 3. Immich unterstützt **kein Downgrade**: Zurück geht es nur über das Backup.
+
+**Vorher:**
+
+1. Immich-App auf allen Handys und Tablets aktualisieren. Apps der Version 2 funktionieren mit einem 4er-Server nicht mehr.
+2. CPU-Typ der VM prüfen. Die Bilderkennung (`immich-ml`) braucht seit Version 3 mindestens `x86-64-v2`. Auf dem Host muss diese Zeile `ok` ausgeben:
+
+   ```bash
+   grep -qw sse4_2 /proc/cpuinfo && grep -qw popcnt /proc/cpuinfo && echo ok
+   ```
+
+   Kommt nichts, in Proxmox unter _VM → Hardware → Processors_ den Typ auf `host` oder `x86-64-v2-AES` stellen und die VM neu starten.
+3. `backup-db` ausführen und in Proxmox ein manuelles Backup der VM machen.
+
+**Einspielen** (auf dem Host, nach dem Merge):
+
+```bash
+cd /opt/monorepo && git pull
+docker compose pull immich-server immich-machine-learning
+docker compose up -d immich-server immich-machine-learning
+docker logs -f immich-server      # warten auf "Immich Server is listening"
+```
+
+**Danach testen:** Anmeldung über Authelia (Browser und App), alte Fotos und Alben, ein neuer Upload aus der App, die Suche, die Karte und ein geteilter Link. Geteilte Links erlauben Uploads seit Version 4 nur noch, wenn man es einschaltet. Die Bilderkennung lädt beim ersten Bild neue Modelle herunter, die Suche nach Inhalten braucht deshalb anfangs länger.
+
+Bleibt die Karte leer oder scheitert die Anmeldung, zuerst in die Browser-Konsole schauen: Seit Version 4 sendet Immich eigene Sicherheits-Header (CSP). Zum Eingrenzen lassen sie sich mit `IMMICH_HELMET_FILE: "false"` am `immich-server` abschalten.
+
+### Immich: Postgres 14 auf 19
+
+Erst machen, wenn Immich 4.0.1 ein paar Tage sauber läuft. Pflicht ist der Wechsel noch nicht, aber Immich empfiehlt ihn und will Versionen unter 18 ab Immich 5 nicht mehr unterstützen.
+
+Welches Postgres läuft, bestimmt `IMMICH_POSTGRES_IMAGE` in der `.env`; ohne den Eintrag ist es Postgres 14. Der Merge allein ändert also nichts an der Datenbank. Für die Umstellung gibt es ein eigenes Image (`-upgrade`), das die Daten beim Start kopiert und umwandelt. Der alte Bestand bleibt als `14.bak` im Volume liegen, es muss also Platz für eine zweite Kopie frei sein.
+
+```bash
+cd /opt/monorepo
+df -h /var/lib/docker                                       # freier Platz
+docker start immich-postgres
+docker exec immich-postgres du -sh /var/lib/postgresql/data # so viel wird gebraucht
+
+backup-db
+docker compose stop immich-server immich-machine-learning
+```
+
+In die `.env` eintragen:
+
+```bash
+IMMICH_POSTGRES_IMAGE=ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade@sha256:2f889bba4bae8f4dea738d6211339cd062a9ff59793d8eeafc820e2874c4d5ed
+```
+
+Umwandeln und warten, bis im Log `Major upgrade 14 -> 19 complete` steht. Den Container währenddessen nicht neu starten:
+
+```bash
+docker compose up -d immich-postgres
+docker logs -f immich-postgres
+```
+
+Dann in der `.env` auf das normale Image wechseln (das `-upgrade`-Image ist nur für die Umwandlung da):
+
+```bash
+IMMICH_POSTGRES_IMAGE=ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3
+```
+
+```bash
+docker compose up -d immich-server immich-machine-learning  # nimmt Postgres mit
+docker exec immich-postgres psql -U immich -d immich -c 'select version()'   # PostgreSQL 19
+backup-db                                                   # muss ohne Fehler durchlaufen
+```
+
+Beim ersten Start baut Immich die Suchindizes neu auf (`Reindexing clip_index` und `face_index` im Log). Das kann einige Minuten dauern.
+
+**Zurück auf 14**, solange `14.bak` noch da ist. Was seit der Umstellung an Alben, Personen usw. dazukam, geht dabei verloren:
+
+```bash
+docker compose stop immich-server immich-machine-learning immich-postgres
+docker compose run --rm --no-deps --entrypoint bash immich-postgres -c \
+  'cd /var/lib/postgresql/data && test -s 14.bak/PG_VERSION && rm -rf 19 && mv 14.bak/* . && rmdir 14.bak'
+# IMMICH_POSTGRES_IMAGE aus der .env entfernen, dann:
+docker compose up -d immich-server immich-machine-learning
+```
+
+**Aufräumen**, wenn nach ein paar Tagen alles läuft:
+
+```bash
+docker exec immich-postgres rm -rf /var/lib/postgresql/data/14.bak
+```
+
 ---
 
 ## 15. Proxmox-Backups einrichten
@@ -1035,7 +1145,9 @@ ls -lh /var/backups/apphost                 # vorhandene Dumps
 Wiederherstellen (Beispiele):
 
 ```bash
-# Postgres (Immich) – pg_dumpall-Dump geht gegen die Wartungs-DB
+# Postgres (Immich) – pg_dumpall-Dump geht gegen die Wartungs-DB. Einfacher:
+# restore-db immich. Von Hand sind die zwei Fehler zur Rolle "immich"
+# ("cannot be dropped", "already exists") normal.
 gunzip -c /var/backups/apphost/immich-postgres_<stamp>.sql.gz \
   | docker exec -i immich-postgres psql -U immich -d postgres
 
@@ -1088,7 +1200,7 @@ Die Hardware reicht nicht, um alle Dienste dauerhaft laufen zu lassen. Deshalb *
 
 | Gruppe      | Container                                                     | wach nach letzter Anfrage | Speicherlimit (zusammen) |
 | ----------- | ------------------------------------------------------------- | ------------------------- | ------------------------ |
-| `immich`    | immich-server, immich-ml, immich-postgres, immich-redis       | 30 min                    | ca. 7,25 GB              |
+| `immich`    | immich-server, immich-ml, immich-postgres, immich-redis, apprise | 30 min                 | ca. 8,5 GB               |
 | `jellyfin`  | jellyfin                                                      | 30 min                    | 4 GB                     |
 | `grafana`   | grafana                                                       | 15 min                    | 768 MB                   |
 | `collabora` | collabora (Office-Editor in OpenCloud)                        | 15 min, solange kein Dokument offen ist | 2 GB       |
@@ -1150,7 +1262,7 @@ Erst durch Authelia bzw. das Rate-Limit, dann Sablier: Anfragen, die ohnehin abg
 ### Was sich im Betrieb ändert
 
 - **`up`** legt die schlafenden Dienste nur an (`docker compose create`), startet sie aber nicht. Der Stack fährt damit deutlich schneller und mit viel weniger RAM hoch. `up-all` startet sie mit – Sablier legt sie nach 30 Minuten ohne Anfrage wieder schlafen. Das gilt auch für jeden anderen Start von außen (Neustart des Hosts, `docker start …`).
-- **Erster Aufruf dauert länger:** Jellyfin braucht typischerweise 20–60 s, Immich (vier Container, Postgres) eher 30–90 s.
+- **Erster Aufruf dauert länger:** Jellyfin braucht typischerweise 20–60 s, Immich (fünf Container, Postgres) eher 30–90 s.
 - **Hintergrundaufgaben laufen nur im Wachzustand:** Immichs nächtliche Jobs (Thumbnails, Gesichter, Smart Search) sowie Jellyfins geplante Bibliotheks-Scans laufen nur, wenn der Dienst gerade wach ist.
 - **Homepage:** Der Statuspunkt der schlafenden Dienste ist **orange**, solange sie schlafen (oder gerade aufwachen), grün, wenn sie wach sind, und rot nur, wenn ein wacher Dienst einen Fehler meldet. Die Abfrage läuft über den kleinen Dienst **`sablier-status`** (nginx, ca. 10 MB, `config/sablier-status/nginx.conf`): Er fragt den Container direkt, nicht über Traefik, und weckt deshalb nichts. Ist der Container nicht erreichbar, antwortet er mit dem Code 555, den `config/homepage/custom.css` orange färbt (Tooltip „HTTP-Status 555“). Ein Container, der beim Start immer wieder abstürzt, sieht dort genauso aus wie ein schlafender; dafür gibt es den Alert `TargetDownWhileAwake`. Ein Klick auf die Kachel weckt den Dienst.
 - **Monitoring:** Für schlafende Container gibt es keinen `ContainerDown`-Alert (er wäre im Schlaf immer an). Stattdessen meldet `TargetDownWhileAwake`, wenn Immich oder Grafana **wach** sind, aber nicht antworten. Beim Aufwachen können kurz 504-Antworten auftauchen; `TraefikHighErrorRate` meldet sie erst, wenn sie fünf Minuten lang anhalten.

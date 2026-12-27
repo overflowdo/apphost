@@ -40,7 +40,7 @@ http:
           blocking:
             timeout: 25s
 
-    # Immich – Gruppe umfasst Server, Machine Learning, Postgres und Valkey.
+    # Immich – Gruppe umfasst Server, Machine Learning, Postgres, Valkey und Apprise.
     # Die Handy-App weckt den Dienst beim Hintergrund-Upload selbst auf.
     sablier-immich:
       plugin:
