@@ -75,6 +75,10 @@ services:
       - "traefik.enable=true"
       - "traefik.http.routers.immich.rule=Host(`${IMMICH_SUBDOMAIN:-photos}.${DOMAIN}`)"
       - "traefik.http.routers.immich.entrypoints=websecure"
+      # Kein Zeitlimit für Uploads: Der Entrypoint erlaubt 30s für die ganze
+      # Anfrage samt Inhalt, größere Dateien endeten mit "502 Bad Gateway".
+      # Begründung in config/traefik/traefik.template.yml.
+      - "traefik.http.routers.immich.respondingtimeouts.readtimeout=0s"
       - "traefik.http.services.immich.loadbalancer.server.port=2283"
       - "traefik.http.routers.immich.middlewares=default-chain@file,sablier-immich@file"
   # Übersetzer zwischen Immich und ntfy: Immich spricht seit v4 nur Apprise.

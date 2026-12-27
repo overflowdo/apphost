@@ -887,9 +887,15 @@ So angepasst am 23.12.2026, die Messwerte stehen als Kommentar am jeweiligen Lim
 
 | Timeout | Wert | Warum |
 | --- | --- | --- |
-| `readTimeout` | 30 s | Schutz gegen langsame Clients (Slowloris) beim Senden der Anfrage |
+| `readTimeout` | 30 s, bei OpenCloud, Immich und Jellyfin 0 (aus) | Schutz gegen langsame Clients (Slowloris) beim Senden. Zählt für die **ganze** Anfrage samt Inhalt, deshalb brachen Uploads über 30 s mit „502 Bad Gateway“ ab |
 | `writeTimeout` | 0 (aus) | Zählt für die **ganze** Antwort. Mit 30 s brach jeder längere Download ab (ZIP auf `backup.<domain>`, große Dateien aus OpenCloud oder Immich) |
 | `idleTimeout` | 120 s | Leerlauf zwischen Keep-Alive-Anfragen |
+
+Die Ausnahme für die drei Dienste steht als Label an ihrem Router (ab Traefik 3.8.0). Braucht ein weiterer Dienst lange Uploads, bekommt er dieselbe Zeile und wird danach mit `up` neu erzeugt:
+
+```yaml
+- "traefik.http.routers.<router>.respondingtimeouts.readtimeout=0s"
+```
 
 ### TLS-Einstellungen am Reverse Proxy
 
