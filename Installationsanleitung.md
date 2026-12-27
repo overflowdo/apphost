@@ -709,7 +709,7 @@ Passwort vergessen (es gibt keinen Reset per Mail):
 docker compose exec lyftr ./lyftr-api reset-password du@example.com
 ```
 
-Lange Importe brechen nicht mehr am Proxy ab: Traefik hat weder Lese- noch Schreib-Timeout (`readTimeout` und `writeTimeout: "0s"` in `config/traefik/traefik.template.yml`, siehe [Timeouts am Reverse Proxy](#timeouts-am-reverse-proxy)).
+Lange Importe brechen nicht mehr am Proxy ab: Traefik hat keinen Schreib-Timeout mehr (`writeTimeout: "0s"` in `config/traefik/traefik.template.yml`, siehe [Timeouts am Reverse Proxy](#timeouts-am-reverse-proxy)). Gegen langsame Clients schützen weiter `readTimeout` (30 s) und `idleTimeout` (120 s).
 
 ---
 
@@ -887,17 +887,14 @@ So angepasst am 23.12.2026, die Messwerte stehen als Kommentar am jeweiligen Lim
 
 | Timeout | Wert | Warum |
 | --- | --- | --- |
-| `readTimeout` | 0 (aus) | Zählt für die **ganze** Anfrage samt Inhalt. Mit 30 s brach jeder längere Upload ab (große Dateien in Immich oder OpenCloud), im Browser als „502 Bad Gateway“ |
+| `readTimeout` | 30 s, bei OpenCloud, Immich und Jellyfin 0 (aus) | Schutz gegen langsame Clients (Slowloris) beim Senden. Zählt für die **ganze** Anfrage samt Inhalt, deshalb brachen Uploads über 30 s mit „502 Bad Gateway“ ab |
 | `writeTimeout` | 0 (aus) | Zählt für die **ganze** Antwort. Mit 30 s brach jeder längere Download ab (ZIP auf `backup.<domain>`, große Dateien aus OpenCloud oder Immich) |
 | `idleTimeout` | 120 s | Leerlauf zwischen Keep-Alive-Anfragen |
 
-Ohne `readTimeout` trennt Traefik absichtlich langsame Clients (Slowloris) nicht mehr von selbst. Das ist vertretbar, solange die Ports 80/443 nur im LAN erreichbar sind. Wer sie ins Internet öffnet, setzt wieder eine Obergrenze, die über dem längsten erwarteten Upload liegt (z. B. `"12h"`).
+Die Ausnahme für die drei Dienste steht als Label an ihrem Router (ab Traefik 3.8.0). Braucht ein weiterer Dienst lange Uploads, bekommt er dieselbe Zeile und wird danach mit `up` neu erzeugt:
 
-Die Werte stehen in der statischen Konfiguration, die `traefik-init` beim Start erzeugt. Nach einer Änderung beide Container neu erzeugen (alle Dienste sind dabei kurz nicht erreichbar):
-
-```bash
-cd /opt/monorepo
-docker compose up -d --force-recreate traefik-init traefik
+```yaml
+- "traefik.http.routers.<router>.respondingtimeouts.readtimeout=0s"
 ```
 
 ### TLS-Einstellungen am Reverse Proxy

@@ -119,6 +119,10 @@ services:
       - "traefik.enable=true"
       - "traefik.http.routers.opencloud.rule=Host(`${OPENCLOUD_SUBDOMAIN:-cloud}.${DOMAIN}`)"
       - "traefik.http.routers.opencloud.entrypoints=websecure"
+      # Kein Zeitlimit für Uploads: Der Entrypoint erlaubt 30s für die ganze
+      # Anfrage samt Inhalt, größere Dateien endeten mit "502 Bad Gateway".
+      # Begründung in config/traefik/traefik.template.yml.
+      - "traefik.http.routers.opencloud.respondingtimeouts.readtimeout=0s"
       - "traefik.http.services.opencloud.loadbalancer.server.port=9200"
       - "traefik.http.routers.opencloud.middlewares=opencloud-chain@file"
   collaboration:
