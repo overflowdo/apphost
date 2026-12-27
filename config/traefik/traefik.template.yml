@@ -78,14 +78,23 @@ entryPoints:
       trustedIPs: ["127.0.0.1/8", "::1/128"]
     transport:
       respondingTimeouts:
-        readTimeout: "30s"
+        # 0 = kein Limit. readTimeout zählt für die GANZE Anfrage samt Inhalt,
+        # nicht für eine Pause beim Senden. Mit 30s brach Traefik jeden Upload
+        # ab, der länger als 30 Sekunden läuft, auch wenn Daten flossen: der
+        # Browser bekam "502 Bad Gateway" (HTTP/2), im Access-Log steht bei
+        # HTTP/1.1 stattdessen 499. Betroffen waren große Dateien in Immich
+        # und OpenCloud. Ein größerer Wert verschiebt die Grenze nur.
+        # Preis: Traefik trennt absichtlich langsame Clients (Slowloris) nicht
+        # mehr von selbst. Vertretbar, solange 80/443 nur im LAN erreichbar
+        # sind; wer sie ins Internet öffnet, setzt hier wieder eine Obergrenze,
+        # die über dem längsten erwarteten Upload liegt (z. B. "12h").
+        readTimeout: "0s"
         # 0 = kein Limit. writeTimeout zählt NICHT pro Schreibvorgang, sondern
         # für die gesamte Antwort ab Ende der Request-Header. Mit 30s brach
         # Traefik jede Antwort ab, die länger als 30 Sekunden läuft – das
         # machte den ZIP-Download auf backup.<domain>/download (Stunden)
         # unmöglich und traf genauso große Downloads aus OpenCloud oder
-        # Immich. Gegen langsame Clients (Slowloris) schützen readTimeout und
-        # idleTimeout; sie sind davon unberührt.
+        # Immich.
         writeTimeout: "0s"
         idleTimeout: "120s"
   traefik-internal:
