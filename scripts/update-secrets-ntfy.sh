@@ -13,6 +13,7 @@ OUTPUT_FILE="$ROOT_DIR/secrets/ntfy.env"
 # keine Umgebungsvariablen in seiner Config expandieren, eine Datei ist der
 # einzige Weg, das Passwort dort hineinzubekommen.
 ALERTMANAGER_PW_FILE="$ROOT_DIR/secrets/alertmanager_ntfy_password"
+APPRISE_FILE="$ROOT_DIR/secrets/apprise_immich.cfg"
 
 # Users: "username:role:PASSWORD_ENV_VAR"
 # Roles: admin / user
@@ -102,5 +103,33 @@ chmod 600 "$OUTPUT_FILE"
 printf '%s' "${NTFY_ALERTMANAGER_PASSWORD}" > "$ALERTMANAGER_PW_FILE"
 chmod 644 "$ALERTMANAGER_PW_FILE"
 
+# Ziel für Apprise (compose/media/immich.yml): "<tag>=<url>", den Tag trägt man
+# in Immich ein. Das Passwort steht hier in einer URL, Zeichen wie @ / # müssen
+# deshalb kodiert sein, sonst zerlegt Apprise die Adresse falsch.
+# Derselbe ntfy-Nutzer wie bei den Skripten (notify-failure.sh,
+# media-backup.sh), damit kein weiteres Passwort in die .env muss.
+# 0644 aus demselben Grund wie oben: der Container läuft als 1000.
+urlencode() {
+    local LC_ALL=C s="$1" i c
+    for ((i = 0; i < ${#s}; i++)); do
+        c="${s:i:1}"
+        case "$c" in
+            [a-zA-Z0-9._~-]) printf '%s' "$c" ;;
+            *) printf '%%%02X' "'$c" ;;
+        esac
+    done
+}
+# Umlaute kann Apprise nicht: es schickt sie als Latin-1, ntfy erwartet UTF-8
+# und antwortet mit 401. Das erzeugte Passwort ist hex, betroffen ist nur, wer
+# es von Hand geändert hat.
+if LC_ALL=C grep -q '[^ -~]' <<< "$NTFY_ALERTMANAGER_PASSWORD"; then
+    echo "WARNUNG: NTFY_ALERTMANAGER_PASSWORD enthält Umlaute oder andere Sonderzeichen" >&2
+    echo "         außerhalb von ASCII. Meldungen aus Immich kommen damit nicht an." >&2
+fi
+printf 'alben=ntfy://alertmanager:%s@ntfy:80/apphost-immich?priority=default\n' \
+    "$(urlencode "$NTFY_ALERTMANAGER_PASSWORD")" > "$APPRISE_FILE"
+chmod 644 "$APPRISE_FILE"
+
 echo "Done. Written to $OUTPUT_FILE"
 echo "                 $ALERTMANAGER_PW_FILE"
+echo "                 $APPRISE_FILE"

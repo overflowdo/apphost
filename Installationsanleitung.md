@@ -790,8 +790,28 @@ Alle Meldungen des Hosts gehen an ntfy auf `https://ntfy.<domain>` (Login `admin
 | `apphost-critical` | high | Alertmanager (`severity: critical`), `scripts/notify-failure.sh` (fehlgeschlagene systemd-Dienste) |
 | `apphost-warnings` | default | Alertmanager (`severity: warning`), gebündelt |
 | `apphost-info` | low | `scripts/media-backup.sh` („Backup fertig“, Platte kann ab) |
+| `apphost-immich` | default | Immich über Apprise: Einladung in ein geteiltes Album, neue Fotos darin |
 
 Am Handy: ntfy-App installieren, Server `https://ntfy.<domain>` mit Nutzer `admin` hinzufügen und die Themen abonnieren. Tipp: `apphost-info` in der App auf „stumm“ oder niedrige Priorität stellen, `apphost-critical` laut lassen. Mit lokaler CA muss das CA-Zertifikat auf dem Handy installiert sein. Ein neues Thema: Zeile in `topics.conf`, Absender anpassen (Alertmanager-Receiver oder Skript), dann `regen-secrets` und `docker compose up -d --force-recreate ntfy alertmanager`.
+
+**Meldungen aus Immich:** Immich spricht nicht direkt mit ntfy, sondern über den kleinen Dienst `apprise` (`compose/media/immich.yml`), der mit Immich schläft und aufwacht. Gemeldet werden nur Einladungen in geteilte Alben und neue Fotos in geteilten Alben; Fehler oder neue Uploads meldet Immich darüber nicht. Einmalig einrichten:
+
+1. Thema und Zugangsdaten erzeugen, betroffene Container neu anlegen:
+
+   ```bash
+   regen-secrets
+   docker compose up -d --force-recreate ntfy alertmanager apprise
+   ```
+
+2. In der ntfy-App das Thema `apphost-immich` abonnieren.
+3. In Immich unter _Kontoeinstellungen → Benachrichtigungen → Apprise_ einschalten, als Ziel den Tag des Administrators wählen und `alben` eintippen. Das macht jeder Nutzer für sich. Die Tag-Liste bleibt leer, weil Apprise seine Konfiguration nicht herausgibt (sie enthält das ntfy-Passwort).
+
+Alle Nutzer teilen sich das eine Thema: Wer es abonniert hat, sieht auch die Meldungen der anderen. Testen ohne Immich:
+
+```bash
+docker start apprise && sleep 15
+docker exec apprise curl -sS -d 'tag=alben&title=Test&body=Hallo' http://localhost:8000/notify/immich
+```
 
 **Viele „Container läuft nicht“-Meldungen gleichzeitig?** Dann laufen die Container meist, nur cAdvisor sieht ihre Namen nicht. Der Alarm `NoContainerMetrics` steht dafür und unterdrückt die einzelnen `ContainerDown_*`-Meldungen. Prüfen mit `docker ps` und `docker logs cadvisor 2>&1 | grep 'docker container factory'`; dort muss `successfully` stehen.
 
@@ -1123,7 +1143,9 @@ ls -lh /var/backups/apphost                 # vorhandene Dumps
 Wiederherstellen (Beispiele):
 
 ```bash
-# Postgres (Immich) – pg_dumpall-Dump geht gegen die Wartungs-DB
+# Postgres (Immich) – pg_dumpall-Dump geht gegen die Wartungs-DB. Einfacher:
+# restore-db immich. Von Hand sind die zwei Fehler zur Rolle "immich"
+# ("cannot be dropped", "already exists") normal.
 gunzip -c /var/backups/apphost/immich-postgres_<stamp>.sql.gz \
   | docker exec -i immich-postgres psql -U immich -d postgres
 
@@ -1176,7 +1198,7 @@ Die Hardware reicht nicht, um alle Dienste dauerhaft laufen zu lassen. Deshalb *
 
 | Gruppe      | Container                                                     | wach nach letzter Anfrage | Speicherlimit (zusammen) |
 | ----------- | ------------------------------------------------------------- | ------------------------- | ------------------------ |
-| `immich`    | immich-server, immich-ml, immich-postgres, immich-redis       | 30 min                    | ca. 8,25 GB              |
+| `immich`    | immich-server, immich-ml, immich-postgres, immich-redis, apprise | 30 min                 | ca. 8,5 GB               |
 | `jellyfin`  | jellyfin                                                      | 30 min                    | 4 GB                     |
 | `grafana`   | grafana                                                       | 15 min                    | 768 MB                   |
 | `collabora` | collabora (Office-Editor in OpenCloud)                        | 15 min, solange kein Dokument offen ist | 2 GB       |
@@ -1238,7 +1260,7 @@ Erst durch Authelia bzw. das Rate-Limit, dann Sablier: Anfragen, die ohnehin abg
 ### Was sich im Betrieb ändert
 
 - **`up`** legt die schlafenden Dienste nur an (`docker compose create`), startet sie aber nicht. Der Stack fährt damit deutlich schneller und mit viel weniger RAM hoch. `up-all` startet sie mit – Sablier legt sie nach 30 Minuten ohne Anfrage wieder schlafen. Das gilt auch für jeden anderen Start von außen (Neustart des Hosts, `docker start …`).
-- **Erster Aufruf dauert länger:** Jellyfin braucht typischerweise 20–60 s, Immich (vier Container, Postgres) eher 30–90 s.
+- **Erster Aufruf dauert länger:** Jellyfin braucht typischerweise 20–60 s, Immich (fünf Container, Postgres) eher 30–90 s.
 - **Hintergrundaufgaben laufen nur im Wachzustand:** Immichs nächtliche Jobs (Thumbnails, Gesichter, Smart Search) sowie Jellyfins geplante Bibliotheks-Scans laufen nur, wenn der Dienst gerade wach ist.
 - **Homepage:** Der Statuspunkt der schlafenden Dienste ist **orange**, solange sie schlafen (oder gerade aufwachen), grün, wenn sie wach sind, und rot nur, wenn ein wacher Dienst einen Fehler meldet. Die Abfrage läuft über den kleinen Dienst **`sablier-status`** (nginx, ca. 10 MB, `config/sablier-status/nginx.conf`): Er fragt den Container direkt, nicht über Traefik, und weckt deshalb nichts. Ist der Container nicht erreichbar, antwortet er mit dem Code 555, den `config/homepage/custom.css` orange färbt (Tooltip „HTTP-Status 555“). Ein Container, der beim Start immer wieder abstürzt, sieht dort genauso aus wie ein schlafender; dafür gibt es den Alert `TargetDownWhileAwake`. Ein Klick auf die Kachel weckt den Dienst.
 - **Monitoring:** Für schlafende Container gibt es keinen `ContainerDown`-Alert (er wäre im Schlaf immer an). Stattdessen meldet `TargetDownWhileAwake`, wenn Immich oder Grafana **wach** sind, aber nicht antworten. Beim Aufwachen können kurz 504-Antworten auftauchen; `TraefikHighErrorRate` meldet sie erst, wenn sie fünf Minuten lang anhalten.

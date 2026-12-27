@@ -42,6 +42,14 @@ services:
       UPLOAD_LOCATION: /data
       MACHINE_LEARNING_URL: http://immich-machine-learning:3003
       LOG_LEVEL: warn
+      # Benachrichtigungen (geteilte Alben) über Apprise an ntfy. Bewusst hier
+      # statt in der Admin-UI, damit eine Neuinstallation sie mitbringt; in der
+      # UI erscheinen die Felder deshalb gesperrt. Einschalten muss sie jeder
+      # Nutzer selbst: Kontoeinstellungen, siehe „Push-Benachrichtigungen“ in
+      # Kapitel 10 der Installationsanleitung.
+      IMMICH_CONFIG_NOTIFICATIONS_APPRISE_ENABLED: "true"
+      IMMICH_CONFIG_NOTIFICATIONS_APPRISE_URL: http://apprise:8000
+      IMMICH_CONFIG_NOTIFICATIONS_APPRISE_CONFIG_ID: immich
       TZ: Europe/Berlin
       IMMICH_TELEMETRY_INCLUDE: all
       # OIDC-Login gegen Authelia über die lokale CA vertrauen (Node)
@@ -69,6 +77,62 @@ services:
       - "traefik.http.routers.immich.entrypoints=websecure"
       - "traefik.http.services.immich.loadbalancer.server.port=2283"
       - "traefik.http.routers.immich.middlewares=default-chain@file,sablier-immich@file"
+  # Übersetzer zwischen Immich und ntfy: Immich spricht seit v4 nur Apprise.
+  # Kein Traefik-Router, erreichbar ist er nur aus den beiden internen Netzen.
+  apprise:
+    image: caronc/apprise:2.4.0@sha256:f45f635d939ec647b5f99a410020ee8fc17eea122290137072d3b5825af0703f
+    container_name: apprise
+    restart: unless-stopped
+    runtime: runc
+    networks:
+      media-network: {}
+      communication-network: {} # hier hängt ntfy
+    volumes:
+      # Ziel-URL samt ntfy-Passwort, erzeugt von scripts/update-secrets-ntfy.sh.
+      # Der Dateiname ist die Config-ID (APPRISE_STATEFUL_MODE=simple).
+      - ../../secrets/apprise_immich.cfg:/config/immich.cfg:ro
+    environment:
+      TZ: Europe/Berlin
+      APPRISE_STATEFUL_MODE: simple
+      APPRISE_WORKER_COUNT: "1" # sonst 2 x CPU + 1 Prozesse
+      APPRISE_API_ONLY: "yes"
+      # Die Docker-Netze hier haben kein IPv6. Ist es im Kernel ganz aus, startet
+      # das nginx im Image sonst gar nicht erst.
+      IPV4_ONLY: "yes"
+      # Sonst gäbe /get/immich jedem Container im Netz das ntfy-Passwort heraus.
+      # Nebenwirkung: Immich kann die Tags nicht auflisten, man tippt ihn ein.
+      APPRISE_CONFIG_LOCK: "yes"
+      APPRISE_ATTACH_SIZE: "0"
+      APPRISE_REMINDER_ENABLED: "no"
+      APPRISE_PRUNE_ENABLED: "no"
+      APPRISE_ALLOW_SERVICES: ntfy
+    user: "1000:1000"
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      # Das Image deklariert diese Pfade als Volumes. Ohne tmpfs legte Docker
+      # bei jedem Neuerzeugen drei namenlose Volumes an, die liegen bleiben.
+      - /config:size=16m,mode=1777
+      - /attach:size=16m,mode=1777
+      - /plugin:size=1m,mode=1777
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 256M}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8000/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    labels:
+      # Schläft mit Immich: Meldungen entstehen nur, wenn Immich wach ist.
+      # ready-on-start: Die Fotos sollen nicht auf den Benachrichtiger warten.
+      - "sablier.enable=true"
+      - "sablier.group=immich"
+      - "sablier.ready-on-start=true"
+      - "traefik.enable=false"
   immich-machine-learning:
     image: ghcr.io/immich-app/immich-machine-learning:v4.0.1@sha256:0d8d2f2fcb6da353f4b1ed033300f96748b4a22153bea0d7c47f95053637ccc5
     container_name: immich-ml

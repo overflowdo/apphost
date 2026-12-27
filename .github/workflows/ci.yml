@@ -44,6 +44,7 @@ jobs:
           touch secrets/authelia.env secrets/authelia_oidc_jwks.pem \
                 secrets/authelia_users.yml secrets/ntfy.env \
                 secrets/alertmanager_ntfy_password secrets/radicale_users \
+                secrets/apprise_immich.cfg \
                 secrets/oidc-grafana.env \
                 secrets/oidc-vaultwarden.env \
                 secrets/lyftr.env
@@ -175,6 +176,8 @@ jobs:
           used="$( {
             grep -ohE 'ntfy:80/[a-z0-9_-]+' config/alertmanager/config.yml | cut -d/ -f2
             grep -ohE 'NTFY_SUB[A-Z]*\}\.\$\{DOMAIN\}/[a-z0-9_-]+' scripts/*.sh | cut -d/ -f2
+            # Ziel-URL für Apprise (Immich) in update-secrets-ntfy.sh
+            grep -ohE '@ntfy:80/[a-z0-9_-]+' scripts/*.sh | cut -d/ -f2
           } | sort -u)"
           missing="$(comm -13 <(echo "$listed") <(echo "$used"))"
           unused="$(comm -23 <(echo "$listed") <(echo "$used"))"
@@ -200,6 +203,7 @@ jobs:
           touch secrets/authelia.env secrets/authelia_oidc_jwks.pem \
                 secrets/authelia_users.yml secrets/ntfy.env \
                 secrets/alertmanager_ntfy_password secrets/radicale_users \
+                secrets/apprise_immich.cfg \
                 secrets/oidc-grafana.env \
                 secrets/oidc-vaultwarden.env \
                 secrets/lyftr.env

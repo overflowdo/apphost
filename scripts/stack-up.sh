@@ -132,7 +132,7 @@ done
 phase "Phase 4  – OpenCloud + Collabora"      collabora-discovery collabora opencloud
 phase "Phase 4b – OpenCloud: Collaboration"   collaboration
 phase "Phase 5  – Redis-Exporter"             immich-redis-exporter
-schlafend "Schlafende Dienste – nur anlegen, Sablier weckt bei Bedarf" immich-postgres immich-redis immich-server immich-machine-learning jellyfin grafana lyftr lyftr-web
+schlafend "Schlafende Dienste – nur anlegen, Sablier weckt bei Bedarf" immich-postgres immich-redis immich-server immich-machine-learning apprise jellyfin grafana lyftr lyftr-web
 
 echo
 echo "Fertig – Gesamtstatus (schlafende Dienste fehlen hier, solange sie niemand aufruft):"
