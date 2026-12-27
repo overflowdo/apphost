@@ -233,6 +233,7 @@ fi
 #   *_prometheus_data          reine Telemetrie, bis 50 GB
 #   *_loki_data                dito
 #   *_immich_ml_cache          Modell-Cache, lädt sich neu
+#   *_immich_cache             Immichs /cache (seit v4), lädt sich neu
 #   *_jellyfin_cache           Thumbnails, bauen sich neu
 # Alles andere kommt mit – auch Volumes, an die gerade niemand denkt. Der
 # Fehlerfall dieser Richtung ist "unnötig gesichert", der umgekehrten "still
@@ -276,6 +277,7 @@ if proxmox-backup-client backup \
         --exclude '/apphost_prometheus_data' \
         --exclude '/apphost_loki_data' \
         --exclude '/apphost_immich_ml_cache' \
+        --exclude '/apphost_immich_cache' \
         --exclude '/apphost_jellyfin_cache' \
         --exclude '/.git' \
         "${KEY_ARGS[@]}"; then

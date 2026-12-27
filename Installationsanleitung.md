@@ -959,6 +959,94 @@ RenovateBot überwacht kontinuierlich das Repository und erkennt neue Versionen 
 >
 > Die Trennlinie ist der Zustand: Dienste ohne eigene Daten lassen sich mit einem Tag zurück zurückrollen, alles andere nicht.
 
+### Immich: von 2.7.5 auf 4.0.1
+
+Der Sprung überspringt Version 3. Immich unterstützt **kein Downgrade**: Zurück geht es nur über das Backup.
+
+**Vorher:**
+
+1. Immich-App auf allen Handys und Tablets aktualisieren. Apps der Version 2 funktionieren mit einem 4er-Server nicht mehr.
+2. CPU-Typ der VM prüfen. Die Bilderkennung (`immich-ml`) braucht seit Version 3 mindestens `x86-64-v2`. Auf dem Host muss diese Zeile `ok` ausgeben:
+
+   ```bash
+   grep -qw sse4_2 /proc/cpuinfo && grep -qw popcnt /proc/cpuinfo && echo ok
+   ```
+
+   Kommt nichts, in Proxmox unter _VM → Hardware → Processors_ den Typ auf `host` oder `x86-64-v2-AES` stellen und die VM neu starten.
+3. `backup-db` ausführen und in Proxmox ein manuelles Backup der VM machen.
+
+**Einspielen** (auf dem Host, nach dem Merge):
+
+```bash
+cd /opt/monorepo && git pull
+docker compose pull immich-server immich-machine-learning
+docker compose up -d immich-server immich-machine-learning
+docker logs -f immich-server      # warten auf "Immich Server is listening"
+```
+
+**Danach testen:** Anmeldung über Authelia (Browser und App), alte Fotos und Alben, ein neuer Upload aus der App, die Suche, die Karte und ein geteilter Link. Geteilte Links erlauben Uploads seit Version 4 nur noch, wenn man es einschaltet. Die Bilderkennung lädt beim ersten Bild neue Modelle herunter, die Suche nach Inhalten braucht deshalb anfangs länger.
+
+Bleibt die Karte leer oder scheitert die Anmeldung, zuerst in die Browser-Konsole schauen: Seit Version 4 sendet Immich eigene Sicherheits-Header (CSP). Zum Eingrenzen lassen sie sich mit `IMMICH_HELMET_FILE: "false"` am `immich-server` abschalten.
+
+### Immich: Postgres 14 auf 19
+
+Erst machen, wenn Immich 4.0.1 ein paar Tage sauber läuft. Pflicht ist der Wechsel noch nicht, aber Immich empfiehlt ihn und will Versionen unter 18 ab Immich 5 nicht mehr unterstützen.
+
+Welches Postgres läuft, bestimmt `IMMICH_POSTGRES_IMAGE` in der `.env`; ohne den Eintrag ist es Postgres 14. Der Merge allein ändert also nichts an der Datenbank. Für die Umstellung gibt es ein eigenes Image (`-upgrade`), das die Daten beim Start kopiert und umwandelt. Der alte Bestand bleibt als `14.bak` im Volume liegen, es muss also Platz für eine zweite Kopie frei sein.
+
+```bash
+cd /opt/monorepo
+df -h /var/lib/docker                                       # freier Platz
+docker start immich-postgres
+docker exec immich-postgres du -sh /var/lib/postgresql/data # so viel wird gebraucht
+
+backup-db
+docker compose stop immich-server immich-machine-learning
+```
+
+In die `.env` eintragen:
+
+```bash
+IMMICH_POSTGRES_IMAGE=ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade@sha256:2f889bba4bae8f4dea738d6211339cd062a9ff59793d8eeafc820e2874c4d5ed
+```
+
+Umwandeln und warten, bis im Log `Major upgrade 14 -> 19 complete` steht. Den Container währenddessen nicht neu starten:
+
+```bash
+docker compose up -d immich-postgres
+docker logs -f immich-postgres
+```
+
+Dann in der `.env` auf das normale Image wechseln (das `-upgrade`-Image ist nur für die Umwandlung da):
+
+```bash
+IMMICH_POSTGRES_IMAGE=ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3
+```
+
+```bash
+docker compose up -d immich-server immich-machine-learning  # nimmt Postgres mit
+docker exec immich-postgres psql -U immich -d immich -c 'select version()'   # PostgreSQL 19
+backup-db                                                   # muss ohne Fehler durchlaufen
+```
+
+Beim ersten Start baut Immich die Suchindizes neu auf (`Reindexing clip_index` und `face_index` im Log). Das kann einige Minuten dauern.
+
+**Zurück auf 14**, solange `14.bak` noch da ist. Was seit der Umstellung an Alben, Personen usw. dazukam, geht dabei verloren:
+
+```bash
+docker compose stop immich-server immich-machine-learning immich-postgres
+docker compose run --rm --no-deps --entrypoint bash immich-postgres -c \
+  'cd /var/lib/postgresql/data && test -s 14.bak/PG_VERSION && rm -rf 19 && mv 14.bak/* . && rmdir 14.bak'
+# IMMICH_POSTGRES_IMAGE aus der .env entfernen, dann:
+docker compose up -d immich-server immich-machine-learning
+```
+
+**Aufräumen**, wenn nach ein paar Tagen alles läuft:
+
+```bash
+docker exec immich-postgres rm -rf /var/lib/postgresql/data/14.bak
+```
+
 ---
 
 ## 15. Proxmox-Backups einrichten
@@ -1088,7 +1176,7 @@ Die Hardware reicht nicht, um alle Dienste dauerhaft laufen zu lassen. Deshalb *
 
 | Gruppe      | Container                                                     | wach nach letzter Anfrage | Speicherlimit (zusammen) |
 | ----------- | ------------------------------------------------------------- | ------------------------- | ------------------------ |
-| `immich`    | immich-server, immich-ml, immich-postgres, immich-redis       | 30 min                    | ca. 7,25 GB              |
+| `immich`    | immich-server, immich-ml, immich-postgres, immich-redis       | 30 min                    | ca. 8,25 GB              |
 | `jellyfin`  | jellyfin                                                      | 30 min                    | 4 GB                     |
 | `grafana`   | grafana                                                       | 15 min                    | 768 MB                   |
 | `collabora` | collabora (Office-Editor in OpenCloud)                        | 15 min, solange kein Dokument offen ist | 2 GB       |
