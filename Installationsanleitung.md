@@ -806,6 +806,8 @@ Am Handy: ntfy-App installieren, Server `https://ntfy.<domain>` mit Nutzer `admi
 2. In der ntfy-App das Thema `apphost-immich` abonnieren.
 3. In Immich unter _Kontoeinstellungen → Benachrichtigungen → Apprise_ einschalten, als Ziel den Tag des Administrators wählen und `alben` eintippen. Das macht jeder Nutzer für sich. Die Tag-Liste bleibt leer, weil Apprise seine Konfiguration nicht herausgibt (sie enthält das ntfy-Passwort).
 
+Der Link in der Meldung zeigt auf `my.immich.app`, solange in Immich unter _Administration → Einstellungen → Server_ keine externe Domain (`https://photos.<domain>`) eingetragen ist.
+
 Alle Nutzer teilen sich das eine Thema: Wer es abonniert hat, sieht auch die Meldungen der anderen. Testen ohne Immich:
 
 ```bash
