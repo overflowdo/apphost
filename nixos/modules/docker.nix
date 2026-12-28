@@ -157,17 +157,21 @@ in
     # ACHTUNG, was das heißt: trivy läuft bewusst mit --exit-code 0, der Scan
     # ist informativ. Diese Unit schlägt also NICHT bei Funden fehl, sondern
     # nur, wenn der Scan selbst nicht laufen kann (Docker weg, trivy kaputt,
-    # Log nicht schreibbar). Für die Funde selbst gibt es bewusst keinen Alarm
+    # Log nicht schreibbar) oder mindestens ein Image nicht geprüft wurde. Für die Funde selbst gibt es bewusst keinen Alarm
     # – bei wöchentlich neuen CVEs wäre das ein Dauerton. Stattdessen steht
     # die Anzahl am Ende des Logs.
     onFailure   = [ "apphost-notify-failure@%n.service" ];
     # jq: der Scan zaehlt jetzt Funde statt Textzeilen (siehe unten).
-    path = [ pkgs.docker pkgs.trivy pkgs.jq pkgs.coreutils ];
+    path = [ pkgs.docker pkgs.trivy pkgs.jq pkgs.coreutils pkgs.gnused ];
     script      = ''
       LOG=/var/log/docker-security-scan.log
       : > "$LOG"
+      ERR=$(mktemp)
+      trap 'rm -f "$ERR"' EXIT
       crit=0
       high=0
+      total=0
+      failed=0
 
       # Vorher stand hier `grep -c "HIGH"` bzw. `grep -c "CRITICAL"` ueber der
       # Tabellenausgabe. Das zaehlt ZEILEN, die das Wort enthalten – also auch
@@ -176,11 +180,34 @@ in
       # zwar in beide Richtungen: Mehrfachtreffer pro Zeile fehlten, dafuer
       # zaehlte jede erwaehnende Zeile mit. Jetzt kommt sie aus dem JSON, das
       # trivy ohnehin erzeugen kann – ein Lauf je Image, kein zweiter Durchgang.
-      for image in $(docker ps --format "{{.Image}}" | sort -u); do
-        json=$(trivy image --severity HIGH,CRITICAL --exit-code 0 \
-                 --no-progress --format json "$image" 2>/dev/null || echo '{}')
-        c=$(printf '%s' "$json" | jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length' 2>/dev/null || echo 0)
-        h=$(printf '%s' "$json" | jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")]     | length' 2>/dev/null || echo 0)
+      #
+      # Ein fehlgeschlagener Scan darf nicht als "0 Funde" zaehlen. Vorher stand
+      # hier `2>/dev/null || echo '{}'`: Am 09.11.2026 lief der Scan 32 Minuten
+      # ohne eingehenden Netzverkehr und meldete trotzdem "0 CRITICAL, 0 HIGH"
+      # und Erfolg. Jetzt landet der Fehlertext im Log, das Image zaehlt als
+      # nicht geprueft, und die Unit endet am Schluss mit 1 (-> Push).
+      #
+      # `docker ps` steht in einer eigenen Zuweisung: in einer Pipe oder direkt
+      # im for-Kopf ginge sein Fehler unter, und der Scan endete mit 0 Images
+      # erfolgreich.
+      images=$(docker ps --format "{{.Image}}")
+      for image in $(printf '%s\n' "$images" | sort -u); do
+        total=$((total + 1))
+        # Das jq in der Bedingung faengt leere oder kaputte Ausgaben ab. Ein
+        # fehlendes .Results ist dagegen gueltig (nichts zu pruefen im Image).
+        if ! json=$(trivy image --severity HIGH,CRITICAL --exit-code 0 \
+                      --no-progress --format json "$image" 2>"$ERR") \
+           || ! printf '%s' "$json" | jq -se 'length == 1 and (.[0] | type == "object")' >/dev/null 2>&1; then
+          failed=$((failed + 1))
+          printf '\n=== %s  (NICHT GEPRUEFT)\n' "$image" >> "$LOG"
+          # Nur das Ende: trivy schreibt vorher viele INFO-Zeilen.
+          tail -n 5 "$ERR" | sed 's/^/  /' >> "$LOG"
+          # Auch ins Journal, von dort nimmt notify-failure.sh den Text.
+          echo "Nicht geprueft: $image"
+          continue
+        fi
+        c=$(printf '%s' "$json" | jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL")] | length')
+        h=$(printf '%s' "$json" | jq '[.Results[]?.Vulnerabilities[]? | select(.Severity=="HIGH")]     | length')
         crit=$((crit + c))
         high=$((high + h))
 
@@ -197,6 +224,10 @@ in
       # Kurzfazit ans Ende, damit man nicht das ganze Log lesen muss.
       echo "" >> "$LOG"
       echo "Zusammenfassung: $crit CRITICAL, $high HIGH (Details: less $LOG)" | tee -a "$LOG"
+      if [ "$failed" -gt 0 ]; then
+        echo "ACHTUNG: $failed von $total Images nicht geprueft, die Zahlen oben sind unvollstaendig." | tee -a "$LOG"
+        exit 1
+      fi
     '';
     serviceConfig = {
       Type = "oneshot";
