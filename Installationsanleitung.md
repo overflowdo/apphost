@@ -960,6 +960,12 @@ Ein automatischer Container-Sicherheitsbericht wird jeden **Montag um 02:00 Uhr*
 less /var/log/docker-security-scan.log
 ```
 
+Am Ende des Logs steht die Zahl der Funde. Funde allein lösen keine Push-Nachricht aus. Konnte Trivy ein Image nicht prüfen (z. B. ohne Internet, weil die Schwachstellen-Datenbank nicht geladen werden kann), steht es im Log als `NICHT GEPRUEFT` samt Fehlertext, die letzte Zeile nennt die Anzahl (`3 von 40 Images nicht geprueft`), und der Dienst schlägt fehl. Dann kommt eine Push-Nachricht an `apphost-critical`. Den Scan von Hand wiederholen:
+
+```bash
+sudo systemctl start docker-security-scan
+```
+
 ---
 
 ## 14. Automatische Container-Updates mit RenovateBot
