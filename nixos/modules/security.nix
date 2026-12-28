@@ -269,6 +269,12 @@
     # beiden Dateien schreibt das System selbst bei jedem Boot neu.
     !/etc/resolv.conf
     !/etc/machine-id
+    # Trivy lädt beim Scan (docker-security-scan, Mo 02:00) seine
+    # Schwachstellen-Datenbank neu nach /root/.cache/trivy. Ohne die Ausnahme
+    # schlug AIDE beim nächsten Lauf (Di 00:00) mit exit 4 Alarm, obwohl nur der
+    # eigene Scan gelaufen war. Bewusst nur dieses Verzeichnis und nicht ganz
+    # /root/.cache: der Rest von /root soll weiter auffallen.
+    !/root/\.cache/trivy(/|$)
   '';
 
   systemd.services.aide-check = {
