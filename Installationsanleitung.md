@@ -933,6 +933,7 @@ Nach der initialen Einrichtung ([Abschnitt 9](#9-aide-initialisieren)) läuft AI
 - Überwacht werden `/boot`, `/etc`, `/root`, `/home/apphost/.ssh` sowie aus dem Repo `config/`, `compose/`, `scripts/`, `nixos/`, `docker-compose.yml`, `flake.nix` und `flake.lock` (jeweils unter `/opt/monorepo`).
 - **Nicht** überwacht werden `/bin`, `/sbin`, `/lib*`, `/usr/bin` und `/usr/sbin`: die gibt es auf NixOS nicht bzw. nur als einzelne Symlinks – AIDE meldete sie schlicht als fehlend. Alles Ausführbare liegt im `/nix/store` und ist dort ohnehin hash-adressiert und read-only.
 - Ebenfalls bewusst außen vor: `.env`, `secrets/` und `data/` unter `/opt/monorepo` – die ändern sich legitim. Deshalb stehen die Repo-Pfade einzeln statt pauschal als `/opt/monorepo`.
+- Ausgenommen ist auch `/root/.cache/trivy`: Dort legt der wöchentliche Sicherheitsscan ([Abschnitt 13](#13-container-sicherheitsbericht)) seine Schwachstellen-Datenbank ab. Ohne die Ausnahme meldete AIDE nach jedem Scan, der sie aktualisiert, geänderte Dateien (exit 4). Der Rest von `/root` wird weiter überwacht.
 
 Eine manuelle Prüfung ist jederzeit möglich:
 
