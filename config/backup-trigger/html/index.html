@@ -33,6 +33,11 @@
   .warn { color: #b45309; }
   .err  { color: #b91c1c; }
   .hint { margin-top: 1.25rem; font-size: .8125rem; color: #6b7280; }
+  progress { width: 100%; margin: 1rem 0 .5rem; }
+  #stop { background: #6b7280; }
+  /* Kann der Browser den Speicherort wählen, ist der normale Link zweite Wahl. */
+  a.btn.second { background: none; color: inherit; font-weight: 400; text-decoration: underline; padding: .4rem; }
+  a.btn.second:hover { background: none; }
   h2 { margin: 1rem 0 .25rem; font-size: 1rem; }
   input[type=file] { width: 100%; font: inherit; }
   code { overflow-wrap: anywhere; }
@@ -87,6 +92,12 @@
       <li>wird geladen …</li>
     </ul>
 
+    <button id="save" hidden disabled>Speicherort wählen und herunterladen</button>
+    <div id="run" hidden>
+      <progress id="bar" max="1" value="0"></progress>
+      <button id="stop" type="button">Abbrechen</button>
+    </div>
+    <div class="msg" id="savemsg" role="status"></div>
     <a class="btn" id="dl" href="download/dateien.zip" aria-disabled="true">ZIP herunterladen</a>
     <div class="msg" id="dlmsg"></div>
 
@@ -197,7 +208,7 @@ function fmtBytes(b) {
   return b.toLocaleString('de-DE', { maximumFractionDigits: i ? 1 : 0 }) + ' ' + u[i];
 }
 
-let areasLoaded = false;
+let areasLoaded = false, saving = false;
 function updateLink() {
   const boxes = [...document.querySelectorAll('#areas input')];
   const picked = boxes.filter(b => b.checked);
@@ -206,8 +217,10 @@ function updateLink() {
   const q = picked.map(b => 'b=' + encodeURIComponent(b.value)).join('&');
   link.href = 'download/dateien.zip' + (q ? '?' + q : '');
   link.setAttribute('aria-disabled', picked.length && areasLoaded ? 'false' : 'true');
+  // Eigener Download mit Speicherort: gleiche Auswahl, gleiche Sperre.
+  document.getElementById('save').disabled = saving || !(picked.length && areasLoaded);
   link.textContent = picked.length
-    ? 'ZIP herunterladen (' + (sum ? 'ca. ' + fmtBytes(sum) : 'Größe unbekannt') + ')'
+    ? (canPick ? 'Oder in den Download-Ordner laden (' : 'ZIP herunterladen (') + (sum ? 'ca. ' + fmtBytes(sum) : 'Größe unbekannt') + ')'
     : 'Mindestens einen Bereich wählen';
 }
 
@@ -280,7 +293,7 @@ async function loadAreas() {
 
 // --- ZIP prüfen -------------------------------------------------------------
 // Der Browser gibt einer Seite keinen Zugriff auf einen Download, deshalb muss
-// die Datei einmal ausgewählt werden. Gelesen wird blockweise: crypto.subtle
+// die Datei nach dem normalen Link einmal ausgewählt werden. Gelesen wird blockweise: crypto.subtle
 // kann nicht fortlaufend rechnen, und das ganze ZIP passt nicht in den Speicher.
 // Also SHA-256 über die SHA-256-Werte der Blöcke, genau wie der Server
 // (_Out in config/backup-download/server.py).
@@ -298,13 +311,10 @@ async function blockSha256(file, onProgress) {
   return [...all].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-document.getElementById('zip').addEventListener('change', async (ev) => {
-  const input = ev.currentTarget, file = input.files[0], want = lastZip;
-  const msg = document.getElementById('chkmsg');
-  if (!file || !want) return;
+async function verify(file, want, msg) {
   const bad = 'Die Datei ist beschädigt oder unvollständig, oder sie stammt nicht aus dem '
             + 'letzten Download. Bitte neu herunterladen.';
-  checking = true; input.disabled = true;
+  checking = true;
   // Sofort ersetzen: sonst stünde bis zum ersten Block noch das Ergebnis der
   // vorigen Datei da.
   msg.className = 'msg'; msg.textContent = 'wird geprüft …';
@@ -320,10 +330,141 @@ document.getElementById('zip').addEventListener('change', async (ev) => {
     msg.className = 'msg err';
     msg.textContent = 'Datei nicht lesbar (' + e.message + ').';
   } finally {
-    // Zurücksetzen, sonst löst dieselbe Datei beim zweiten Mal kein change aus.
-    checking = false; input.disabled = false; input.value = '';
+    checking = false;
+  }
+}
+
+document.getElementById('zip').addEventListener('change', async (ev) => {
+  const input = ev.currentTarget, file = input.files[0];
+  if (!file || !lastZip) return;
+  input.disabled = true;
+  await verify(file, lastZip, document.getElementById('chkmsg'));
+  // Zurücksetzen, sonst löst dieselbe Datei beim zweiten Mal kein change aus.
+  input.disabled = false; input.value = '';
+});
+
+// --- Speicherort selbst wählen ----------------------------------------------
+// Chrome und Edge geben der Seite nach dem Speichern-Dialog Zugriff auf genau
+// diese eine Datei. fetch() schreibt den Strom dann Stück für Stück dorthin,
+// nichts sammelt sich im Speicher. Firefox und Safari kennen den Dialog nicht,
+// dort bleibt nur der normale Link.
+// Nebeneffekt: Die Seite darf die Datei danach auch lesen und prüft sie selbst.
+const canPick = 'showSaveFilePicker' in window;
+const saveBtn = document.getElementById('save');
+const saveMsg = document.getElementById('savemsg');
+let abort = null;
+
+function say(cls, text) { saveMsg.className = 'msg ' + cls; saveMsg.textContent = text; }
+
+// Hat die Sitzung schon den zweiten Faktor? Ohne ihn antwortet Authelia mit
+// einer Weiterleitung oder 401. redirect: 'manual', weil fetch der Anmeldung auf
+// die andere Subdomain nicht folgen kann.
+async function hasSecondFactor() {
+  try {
+    return (await fetch('download/anmelden?pruefen', { redirect: 'manual', cache: 'no-store' })).ok;
+  } catch (e) { return false; }
+}
+
+// Vorab prüfen, nicht erst beim Klick: Der Speichern-Dialog öffnet sich nur
+// direkt nach einem Klick, eine Abfrage dazwischen kann ihn verhindern.
+let secondFactor = false;
+async function updateSecondFactor() {
+  secondFactor = await hasSecondFactor();
+  saveBtn.textContent = secondFactor ? 'Speicherort wählen und herunterladen'
+                                     : 'Mit zweitem Faktor anmelden';
+}
+
+// Warnt, wenn der Tab während des Downloads geschlossen wird – der hängt hier,
+// anders als beim normalen Link, an dieser Seite.
+function onUnload(ev) { ev.preventDefault(); }
+
+saveBtn.addEventListener('click', async () => {
+  if (!secondFactor) { location.href = 'download/anmelden'; return; }
+  const url = document.getElementById('dl').href;
+  const expected = [...document.querySelectorAll('#areas input:checked')]
+    .reduce((s, b) => s + (Number(b.dataset.bytes) || 0), 0);
+  let handle;
+  try {
+    handle = await window.showSaveFilePicker({
+      id: 'apphost-zip',  // der Browser merkt sich damit den letzten Ordner
+      suggestedName: 'apphost-dateien-' + new Date().toLocaleDateString('sv-SE') + '.zip',
+      types: [{ description: 'ZIP-Archiv', accept: { 'application/zip': ['.zip'] } }],
+    });
+  } catch (e) {
+    if (e.name !== 'AbortError') say('err', 'Speicherort nicht nutzbar (' + e.message + ').');
+    return;
+  }
+
+  const bar = document.getElementById('bar');
+  let out = null, lock = null, done = 0, shown = 0;
+  saving = true; saveBtn.disabled = true;
+  document.getElementById('run').hidden = false;
+  bar.value = 0;
+  abort = new AbortController();
+  addEventListener('beforeunload', onUnload);
+  say('', 'Download startet …');
+  try {
+    // Ein schlafender PC bricht den Download ab. Ohne Sperre geht es auch.
+    try { lock = await navigator.wakeLock.request('screen'); } catch (e) { /* egal */ }
+    const r = await fetch(url, { redirect: 'manual', cache: 'no-store', signal: abort.signal });
+    if (r.status === 429) throw new Error('es läuft schon ein Download');
+    if (r.type === 'opaqueredirect' || r.status === 401 || r.status === 403) {
+      secondFactor = false;
+      throw new Error('Anmeldung abgelaufen, bitte neu anmelden');
+    }
+    if (!r.ok) throw new Error('Server antwortet mit ' + r.status);
+    out = await handle.createWritable();
+    const start = Date.now();
+    await r.body.pipeThrough(new TransformStream({
+      transform(chunk, ctl) {
+        done += chunk.byteLength;
+        ctl.enqueue(chunk);
+        const now = Date.now();
+        if (now - shown < 500) return;
+        shown = now;
+        // Die Summe ist geschätzt (Größen bis zu 30 Minuten alt), deshalb vor
+        // dem Ende nie 100 %.
+        if (expected) bar.value = Math.min(0.99, done / expected);
+        say('', fmtBytes(done) + (expected ? ' von ca. ' + fmtBytes(expected) : '')
+              + ' · ' + fmtBytes(done / Math.max(1, (now - start) / 1000)) + '/s. Seite offen lassen.');
+      },
+    })).pipeTo(out, { signal: abort.signal });
+    out = null;  // pipeTo hat die Datei geschlossen
+    bar.value = 1;
+    say('', 'Gespeichert, wird geprüft …');
+    await loadAreas();
+    // lastZip fehlt, wenn der Server mittendrin abgebrochen hat: für den
+    // Browser sieht das wie ein normales Ende aus.
+    if (!lastZip) throw new Error('nicht vollständig angekommen');
+    await verify(await handle.getFile(), lastZip, saveMsg);
+  } catch (e) {
+    // Halbe Dateien wegräumen, sie sehen sonst wie ein fertiges ZIP aus.
+    if (out) await out.abort().catch(() => {});
+    try { await handle.remove(); } catch (x) { /* ältere Browser können das nicht */ }
+    if (abort.signal.aborted) say('warn', 'Abgebrochen.');
+    // Am FAT32-Limit nennt der Browser nur einen allgemeinen Schreibfehler.
+    else if (e.name === 'QuotaExceededError' || (done > 4.2e9 && done < 4.4e9))
+      say('err', 'Der Platz am Speicherort reicht nicht. Mit FAT32 formatierte Platten fassen '
+               + 'außerdem keine Datei über 4 GB, dann hilft NTFS oder exFAT.');
+    else say('err', 'Download fehlgeschlagen: ' + e.message + '.');
+  } finally {
+    if (lock) lock.release().catch(() => {});
+    removeEventListener('beforeunload', onUnload);
+    document.getElementById('run').hidden = true;
+    saving = false; abort = null;
+    updateSecondFactor();
+    updateLink();
   }
 });
+document.getElementById('stop').addEventListener('click', () => abort && abort.abort());
+
+if (canPick) {
+  saveBtn.hidden = false;
+  document.getElementById('dl').classList.add('second');
+  updateSecondFactor();
+  // Nach Stunden im Hintergrund kann die Sitzung abgelaufen sein.
+  addEventListener('focus', () => { if (!saving) updateSecondFactor(); });
+}
 
 refresh();
 loadAreas();

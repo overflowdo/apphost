@@ -408,6 +408,17 @@ class Handler(BaseHTTPRequestHandler):
                     for a in AREAS
                 ],
             })
+        if url.path == f"{PREFIX}/anmelden":
+            # Hierher kommt nur, wer den zweiten Faktor hat (Authelia-Regel).
+            # ?pruefen: Abfrage per fetch. Sonst: Rückweg nach der Anmeldung.
+            if url.query == "pruefen":
+                return self._json(200, {"ok": True})
+            self.send_response(302)
+            self.send_header("Location", "/")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if url.path == f"{PREFIX}/dateien.zip":
             return self._download(parse_qs(url.query).get("b", []))
         self.send_error(404)

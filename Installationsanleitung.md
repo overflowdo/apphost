@@ -1182,6 +1182,14 @@ Vaultwarden, Grocy und Lyftr. Jellyfin ist nicht dabei und für den Dienst gar n
 sichtbar. Bereiche lassen sich einzeln abwählen, die Seite zeigt die Größe
 vorher an.
 
+- **Speicherort wählen** (Chrome und Edge): Der Knopf öffnet den Speichern-Dialog,
+  dort lässt sich zum Beispiel eine am PC angesteckte externe Festplatte wählen.
+  Die Seite zeigt den Fortschritt und prüft die Datei danach selbst. Sie muss so
+  lange offen bleiben. Vorher einmal mit dem zweiten Faktor anmelden, dafür wird
+  der Knopf zu **Mit zweitem Faktor anmelden**. Firefox und Safari können das
+  nicht, dort gilt der normale Link und der Download-Ordner des Browsers.
+- Mit FAT32 formatierte Platten fassen keine Datei über 4 GB. Eine externe
+  Festplatte vorher mit NTFS oder exFAT formatieren.
 - Das ZIP wird beim Herunterladen gebaut und ist **nicht komprimiert**: es ist
   ungefähr so groß wie die angezeigte Summe. Platz auf dem Zielgerät vorher
   prüfen.
@@ -1202,7 +1210,7 @@ vorher an.
   Zugangsdaten der Mailkonten und ist hier ohne eigenes
   `BICHON_ENCRYPT_PASSWORD` eingerichtet: Wer das ZIP hat, kommt
   wahrscheinlich auch an diese Passwörter.
-- **Prüfsumme:** Nach dem Download erscheint auf der Seite **ZIP prüfen**. Datei
+- **Prüfsumme:** Nach dem Download über den normalen Link erscheint auf der Seite **ZIP prüfen**. Datei
   auswählen, der Browser vergleicht sie mit der Prüfsumme des Servers, ohne sie
   hochzuladen. Alternativ die angezeigte SHA-256 von Hand vergleichen: in der
   PowerShell mit `Get-FileHash <datei>`, unter Linux mit `sha256sum <datei>`. Der
