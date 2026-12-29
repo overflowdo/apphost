@@ -1028,6 +1028,18 @@ RenovateBot überwacht kontinuierlich das Repository und erkennt neue Versionen 
 >
 > Die Trennlinie ist der Zustand: Dienste ohne eigene Daten lassen sich mit einem Tag zurück zurückrollen, alles andere nicht.
 
+### Immich: Valkey 8 auf 9
+
+Valkey (`immich-redis`) hält für Immich nur Zwischenstände und die Warteschlange der Hintergrundaufgaben, keine Fotos, Alben oder Konten. Immich 4 gibt selbst Version 9 vor. Einspielen erst, wenn Immich nach einem anderen Umbau (z. B. einem Postgres-Wechsel) wieder sauber läuft, sonst ist bei einem Fehler unklar, woran es liegt.
+
+```bash
+cd /opt/monorepo && git pull
+docker compose up -d immich-redis immich-server immich-machine-learning
+docker exec immich-redis redis-cli info server | grep valkey_version   # 9.x
+```
+
+**Zurück auf 8** heißt: Image zurücksetzen und das Volume `apphost_immich_redis` leeren, weil Valkey 8 die von Version 9 gespeicherten Daten nicht lesen kann. Verloren gehen dabei nur wartende Hintergrundaufgaben; sie lassen sich in Immich unter _Verwaltung → Aufgaben_ neu starten.
+
 ### Immich: von 2.7.5 auf 4.0.1
 
 Der Sprung überspringt Version 3. Immich unterstützt **kein Downgrade**: Zurück geht es nur über das Backup.
