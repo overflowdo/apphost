@@ -34,6 +34,9 @@ directives:
     - '''self'''
   media-src:
     - '''self'''
+    # Seit OpenCloud 9 in dessen Standard-CSP. Diese Datei ersetzt den Standard
+    # vollständig, neue Einträge müssen also hier nachgezogen werden.
+    - 'blob:'
   object-src:
     - '''self'''
     - 'blob:'

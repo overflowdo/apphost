@@ -1,25 +1,62 @@
 name: apphost
 volumes:
   collabora_discovery_cache: {name: apphost_collabora_discovery_cache}
+  collabora_proof_key: {name: apphost_collabora_proof_key}
 services:
+  # Erzeugt einmalig den Schlüssel, mit dem Collabora seine Anfragen an
+  # collaboration signiert ("Proof Key"), und beendet sich. Bis 25.04 machte das
+  # `coolconfig generate-proof-key` beim Start im Container selbst; seit 26.04
+  # gibt es im Image weder coolconfig noch eine Shell. Ohne Schlüssel lehnt
+  # collaboration jedes Dokument mit "ProofKeys verification failed" ab.
+  # Der Schlüssel liegt im Volume und bleibt gleich, auch wenn der
+  # Collabora-Container neu erzeugt wird. Neu ausstellen: Installationsanleitung,
+  # "Sonderfall Collabora".
+  # Gleiches Vorgehen wie in opencloud-eu/opencloud-compose.
+  collabora-proof-key:
+    image: alpine/openssl:3.5.10@sha256:f401ae0371b85a817461243aed367f9381e71189c284c8939d6f0addd97ab002
+    container_name: collabora-proof-key
+    restart: "no"
+    runtime: runc
+    network_mode: "none"
+    entrypoint: ["/bin/sh", "-ec"]
+    # Erst unter anderem Namen schreiben: bricht der Lauf mittendrin ab, bliebe
+    # sonst ein halber Schlüssel liegen, der als vorhanden gälte. chmod vor
+    # chown, weil root ohne FOWNER fremde Dateien nicht mehr ändern darf.
+    # 1001 ist der Nutzer im Collabora-Image.
+    command:
+      - |
+        [ -s /proof/proof_key ] && { echo "Proof Key vorhanden."; exit 0; }
+        rm -f /proof/proof_key.tmp
+        openssl genrsa -traditional -out /proof/proof_key.tmp 4096
+        chmod 400 /proof/proof_key.tmp
+        chown 1001:1001 /proof/proof_key.tmp
+        mv /proof/proof_key.tmp /proof/proof_key
+        echo "Proof Key erzeugt."
+    volumes:
+      - collabora_proof_key:/proof
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    read_only: true
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 64M}
+    labels:
+      - "traefik.enable=false"
   collabora:
-    # ZURÜCK auf 25.04. Renovate hatte auf 26.04 gehoben (e13f80b, "update
-    # collabora/code docker tag to v26"), und damit startet der Container nicht
-    # mehr:
-    #   OCI runtime create failed: exec: "/bin/bash": stat /bin/bash:
-    #   no such file or directory
-    # Das 26.04-Image bringt keine bash mehr mit, der entrypoint unten braucht
-    # aber eine Shell für `coolconfig generate-proof-key && …`.
-    #
-    # Bewusst NICHT einfach auf /bin/sh umgestellt: bei einem Hauptversions-
-    # sprung von Collabora ändern sich auch die coolwsd-Optionen (die --o:-Liste
-    # in environment: unten). Ein Wechsel auf 26.04 ist eine eigene Migration
-    # mit Prüfung der Optionen, kein Einzeiler – und nichts, was nebenbei über
-    # einen Abhängigkeits-PR passieren sollte.
-    image: collabora/code:25.04.10.3.1@sha256:a51dd5d1741dea5d19f49d9997de2c321bf582076015ec4015941f3f00a5f4c0
+    # Seit 26.04 ist das Image "distroless": keine Shell, kein curl, kein
+    # coolconfig. entrypoint/command überschreiben oder `docker exec collabora
+    # sh` geht deshalb nicht mehr ("exec: /bin/bash: no such file or directory",
+    # daran scheiterte der erste Umstieg). Optionen gehen über extra_params, der
+    # Healthcheck über coolwsd selbst, der Proof Key kommt aus
+    # collabora-proof-key (oben).
+    image: collabora/code:26.04.6.2.1@sha256:a2f5d4e88addd46033d8440f7a13b82f7e6fe444bf8c6b5a3eadc789f0b5342b
     container_name: collabora
     restart: unless-stopped
     runtime: runc
+    depends_on:
+      collabora-proof-key:
+        condition: service_completed_successfully
     networks:
       traefik-public:
         # Feste Adresse für collabora-discovery (config/collabora-discovery/
@@ -34,14 +71,16 @@ services:
       # office.<domain>/browser/dist/admin/admin.html liegt sonst Collaboras
       # Admin-Konsole, abgesichert allein durch COLLABORA_ADMIN_PASSWORD.
       # Gebraucht wird sie hier von niemandem – OpenCloud spricht nur WOPI.
-      extra_params: |
-        --o:ssl.enable=false \
-        --o:ssl.ssl_verification=true \
-        --o:ssl.termination=true \
-        --o:welcome.enable=false \
-        --o:net.frame_ancestors=https://${OPENCLOUD_SUBDOMAIN:-cloud}.${DOMAIN} \
-        --o:net.lok_allow.host[14]=https://${OPENCLOUD_SUBDOMAIN:-cloud}.${DOMAIN} \
-        --o:home_mode.enable=false \
+      # ">-" statt "|" mit Backslashes: früher zerlegte eine Shell den Text, jetzt
+      # liest coolwsd ihn selbst. Eine Zeile mit Leerzeichen ist eindeutig.
+      extra_params: >-
+        --o:ssl.enable=false
+        --o:ssl.ssl_verification=true
+        --o:ssl.termination=true
+        --o:welcome.enable=false
+        --o:net.frame_ancestors=https://${OPENCLOUD_SUBDOMAIN:-cloud}.${DOMAIN}
+        --o:net.lok_allow.host[14]=https://${OPENCLOUD_SUBDOMAIN:-cloud}.${DOMAIN}
+        --o:home_mode.enable=false
         --o:admin_console.enable=false
       DONT_GEN_SSL_CERT: "YES"
       # Collabora holt und speichert jedes Dokument selbst per HTTPS bei
@@ -58,6 +97,14 @@ services:
       - /run/current-system/sw/share/X11/fonts/:/usr/share/fonts/truetype/more:ro
       # System-CAs + lokale CA, siehe SSL_CERT_FILE oben.
       - /var/lib/apphost-ca/ca-bundle.crt:/certs/ca-bundle.crt:ro
+      # Nur die eine Datei aus dem Volume: ein Mount auf ganz /etc/coolwsd
+      # würde die coolwsd.xml des Images verdecken und beim nächsten Update die
+      # alte behalten.
+      - type: volume
+        source: collabora_proof_key
+        target: /etc/coolwsd/proof_key
+        read_only: true
+        volume: {subpath: proof_key}
     # Collabora sandboxt jeden Dokument-Prozess SELBST (eigene Mount-/PID-
     # Namespaces + chroot pro Dokument) und braucht dafür SYS_ADMIN, SYS_CHROOT
     # und MKNOD. Vorher stand hier nur "cap_add: [SYS_ADMIN]" OHNE cap_drop –
@@ -87,7 +134,10 @@ services:
     ulimits:
       nofile: {soft: 65536, hard: 65536}
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:9980/hosting/discovery"]
+      # Das Image hat kein curl mehr. --use-env-vars ist nötig, damit die Prüfung
+      # ssl.enable=false aus extra_params kennt; sonst fragt sie per HTTPS an und
+      # der Container wird nie "healthy".
+      test: ["CMD", "/usr/bin/coolwsd", "--probe", "--use-env-vars"]
       interval: 30s
       timeout: 15s
       retries: 3
@@ -96,8 +146,6 @@ services:
       # nach 30 s, obwohl Collabora meist nach wenigen Sekunden bereit ist.
       start_period: 120s
       start_interval: 2s
-    entrypoint: ['/bin/bash', '-c']
-    command: ['coolconfig generate-proof-key && /start-collabora-online.sh']
     labels:
       # Schlafmodus (compose/infrastructure/sablier.yml). Collabora braucht nur,
       # wer gerade ein Dokument in OpenCloud öffnet: der Editor-Iframe auf
