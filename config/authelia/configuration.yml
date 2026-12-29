@@ -110,6 +110,10 @@ access_control:
     - domain: '{{ env "BACKUP_SUBDOMAIN" }}.{{ env "DOMAIN" }}'
       resources:
         - '^/download/dateien\.zip([?].*)?$'
+        # Holt nur den zweiten Faktor und leitet zurück auf die Seite. Nötig,
+        # wenn der Download per fetch läuft (Speicherort wählen): fetch kann
+        # keine Anmeldeseite anzeigen.
+        - '^/download/anmelden([?].*)?$'
       policy: two_factor
     # Knopf "Zertifikat / CA neu erzeugen" auf ca.<domain>/renew/
     # (compose/infrastructure/ca-download.yml). Zweiter Faktor, weil "neue CA"
