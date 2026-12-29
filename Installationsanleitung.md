@@ -195,7 +195,8 @@ Prüfen lässt sich der Name nach dem ersten Boot in der VM mit `ls -l /dev/disk
 >   sudo rm -rf /mnt/media/*
 > fi
 > # Platte einhängen (oder Host neu starten), dann:
-> sudo systemctl start apphost-media-dirs
+> # restart statt start: Die Unit gilt nach dem Überspringen als gelaufen.
+> sudo systemctl restart apphost-media-dirs
 > up
 > ```
 
@@ -828,7 +829,7 @@ Die Regeln stehen in `config/prometheus/rules/alerts.yml`, jeweils mit Begründu
 | `HostHighCPULoad`, `HostHighLoad` | warning | CPU über 85 % bzw. Load über 8, 5 min lang |
 | `HostOutOfMemory` | critical | weniger als 10 % RAM auf dem Host verfügbar |
 | `HostDiskSpaceLow` / `…Critical`, `MediaDiskSpaceLow` / `…Critical` | warning / critical | weniger als 15 % bzw. 5 % frei auf `/` und `/mnt/media` |
-| `MediaDiskMissing` | critical | `/mnt/media` ist nicht gemountet |
+| `MediaDiskMissing` | critical | `/mnt/media` ist nicht gemountet ([was dann](#wenn-mntmedia-nicht-gemountet-ist)) |
 | `TargetDown`, `TargetDownWhileAwake` | critical | Prometheus erreicht einen Dienst nicht (bei schlafenden Diensten nur, wenn sie wach sind) |
 | `ContainerDown_<name>` | critical | ein Container mit Dauerbetrieb läuft nicht |
 | `NoContainerMetrics` | critical | cAdvisor sieht keine Container mehr, unterdrückt alle `ContainerDown_*` |
@@ -843,6 +844,39 @@ Die Regeln stehen in `config/prometheus/rules/alerts.yml`, jeweils mit Begründu
 | `BackupRotationStalled`, `BackupMetricMissing` | warning | eine Wechselplatte ist seit 70 Tagen nicht dran, bzw. es gibt keinen Backup-Zeitstempel |
 
 `OOMKill` nennt den Container nicht (dafür bräuchte cAdvisor zusätzliche Rechte). Welcher es war, zeigt `sudo journalctl -k --since '-1h' | grep -i oom`.
+
+### Wenn `/mnt/media` nicht gemountet ist
+
+`up` bricht dann mit „/mnt/media ist nicht gemountet“ ab, und `MediaDiskMissing` meldet. Zuerst in der VM nachsehen:
+
+```bash
+lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS
+ls -l /dev/disk/by-id/ | grep drive-scsi
+systemctl status mnt-media.mount --no-pager -l
+sudo dmesg | grep -iE 'btrfs|I/O error|sd[a-z]' | tail -30
+```
+
+| Befund | Ursache | Abhilfe |
+| --- | --- | --- |
+| 3,6-TB-Platte ist da, `dump-super` (unten) meldet `[match]`, aber sie ist nicht eingehängt | Der Mount ist gescheitert, der Grund steht im Status | `down`, dann `sudo systemctl restart mnt-media.mount` |
+| `dmesg` oder `dump-super` zeigt I/O-Fehler | Die USB-Platte war am Proxmox-Host kurz weg. QEMU hält noch das alte, tote Gerät offen | VM am Host ganz aus- und wieder einschalten: `qm shutdown 100 && qm start 100`. Ein `reboot` in der VM reicht nicht, weil QEMU dabei weiterläuft |
+| `drive-scsi1` fehlt | Die Platte ist der VM nicht durchgereicht | Am Host `qm config 100` und `ls -l /dev/disk/by-id/ \| grep usb-` vergleichen, siehe [Datenplatte](#datenplatte-für-fotos-dokumente-und-dateien) |
+
+Eine leere `FSTYPE`-Spalte in `lsblk` heißt nicht, dass das Dateisystem weg ist: Am 29.12.2026 fehlte die Angabe, obwohl das Dateisystem lesbar war. Verlässlich ist der Blick in den Dateisystem-Kopf (liest nur):
+
+```bash
+sudo btrfs inspect-internal dump-super -a /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1 | grep -E 'superblock|magic|label'
+```
+
+Steht dort auch nach dem Aus- und Einschalten kein `[match]`, nichts formatieren und kein `btrfs check --repair` laufen lassen, sondern erst Kabel, Netzteil und `dmesg` am Host prüfen.
+
+Ist die Platte wieder eingehängt:
+
+```bash
+mountpoint /mnt/media && sudo systemctl restart apphost-media-dirs && up
+```
+
+Eingehängt wird über den festen Namen `/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1`, nicht über `/dev/sdb`: `sda` und `sdb` können bei jedem Boot vertauscht sein, dann zeigt `/dev/sdb` auf die Systemplatte. Wer den Pfad in `nixos/modules/media-disk.nix` ändert, führt vor `rebuild` ein `down` aus, sonst lässt sich die Platte unter den laufenden Containern nicht neu einhängen.
 
 ### Wenn `TraefikHighErrorRate` meldet
 
