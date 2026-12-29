@@ -3,7 +3,7 @@ volumes:
   opencloud_config: {name: apphost_opencloud_config}
 services:
   opencloud:
-    image: opencloudeu/opencloud-rolling:7.5.0@sha256:6db1cfb06d430a663f16e9f33dcd4596d82a4875be0b4df233c26ce5f667ea74
+    image: opencloudeu/opencloud-rolling:9.3.0@sha256:2d3d00e9715293da453c06a5120624eb502fc78ecfe82226da6cb56ff0963278
     container_name: opencloud
     restart: unless-stopped
     runtime: runc
@@ -126,7 +126,7 @@ services:
       - "traefik.http.services.opencloud.loadbalancer.server.port=9200"
       - "traefik.http.routers.opencloud.middlewares=opencloud-chain@file"
   collaboration:
-    image: opencloudeu/opencloud-rolling:7.5.0@sha256:6db1cfb06d430a663f16e9f33dcd4596d82a4875be0b4df233c26ce5f667ea74
+    image: opencloudeu/opencloud-rolling:9.3.0@sha256:2d3d00e9715293da453c06a5120624eb502fc78ecfe82226da6cb56ff0963278
     container_name: collaboration
     # War der einzige Container im Stack mit restart: always statt
     # unless-stopped (ein von Hand gestoppter Dienst kam beim nächsten
@@ -189,10 +189,10 @@ services:
       COLLABORATION_APP_INSECURE: "false"
       # Collabora signiert seine Anfragen, collaboration prüft das mit dem
       # Schlüssel aus /hosting/discovery und merkt ihn sich (Standard: 12h).
-      # Ein neu erzeugter Collabora-Container hat aber einen neuen Schlüssel:
-      # Bis zu 12 Stunden lang endete dann jedes Dokument mit "ProofKeys
-      # verification failed". Die Abfrage beantwortet collabora-discovery aus
-      # dem Cache, sie weckt also nichts.
+      # Der Schlüssel liegt im Volume collabora_proof_key und bleibt normalerweise
+      # gleich. Wird er doch einmal neu erzeugt, endete sonst bis zu 12 Stunden
+      # lang jedes Dokument mit "ProofKeys verification failed". Die Abfrage
+      # beantwortet collabora-discovery aus dem Cache, sie weckt also nichts.
       COLLABORATION_APP_PROOF_DURATION: "1m"
       COLLABORATION_CS3API_DATAGATEWAY_INSECURE: "false"
       # Go liest zusätzliche Wurzelzertifikate aus SSL_CERT_FILE.

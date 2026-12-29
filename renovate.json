@@ -49,8 +49,8 @@
       "matchUpdateTypes": ["major"],
       "automerge": false,
       "prBodyNotes": [
-        "**Nicht ohne Prüfung mergen.** Der Sprung von 25.04 auf 26.04 hat den Container nicht mehr starten lassen: `exec: \"/bin/bash\": no such file or directory`. Das Image bringt keine bash mehr mit, der entrypoint in `compose/cloud/collabora.yml` braucht aber eine Shell.",
-        "Zu prüfen sind mindestens: die Shell im entrypoint, die `--o:`-coolwsd-Optionen in `environment:` (ändern sich zwischen Hauptversionen) und danach ein echter Öffnen-Bearbeiten-Speichern-Test aus OpenCloud heraus."
+        "**Nicht ohne Prüfung mergen.** Beim Sprung von 25.04 auf 26.04 startete der Container nicht mehr, weil das Image seitdem keine Shell und kein curl mehr enthält.",
+        "Zu prüfen sind mindestens: ob das Image noch zu Healthcheck und Proof-Key-Mount in `compose/cloud/collabora.yml` passt, die `--o:`-coolwsd-Optionen in `environment:` (ändern sich zwischen Hauptversionen) und danach ein echter Öffnen-Bearbeiten-Speichern-Test aus OpenCloud heraus."
       ]
     },
     {

@@ -1028,6 +1028,82 @@ RenovateBot überwacht kontinuierlich das Repository und erkennt neue Versionen 
 >
 > Die Trennlinie ist der Zustand: Dienste ohne eigene Daten lassen sich mit einem Tag zurück zurückrollen, alles andere nicht.
 
+### OpenCloud 7.5 auf 9.3 und Collabora 25.04 auf 26.04
+
+Beide Updates kommen zusammen, eingespielt werden sie nacheinander: erst OpenCloud, dann Collabora. So ist bei einem Fehler klar, woran es liegt. Durchgespielt wurde das am 29.12.2026 in einer Testumgebung mit wenigen Dateien, samt Rückweg.
+
+Was sich ändert:
+
+- **OpenCloud** legt einen neuen, leeren Suchindex an. Bis er gefüllt ist, findet die Suche nichts. Dateien, Versionen, Papierkorb und Freigaben bleiben. Vorschaubilder entstehen beim Ansehen neu.
+- **Collabora** kommt als Image ohne Shell. Der Signaturschlüssel (Proof Key) wird deshalb vom Einmal-Container `collabora-proof-key` erzeugt und liegt im Volume `apphost_collabora_proof_key`.
+
+**Vorher:**
+
+1. Wechselplatte anstecken und `backup-now` ausführen. Das Proxmox-Backup der VM reicht nicht, es enthält `/mnt/media` nicht. Auch der ZIP-Download reicht nicht, darin fehlen Freigaben und Versionen.
+2. Platz für eine zweite Kopie der Cloud-Dateien prüfen. „Avail“ muss größer sein als die zweite Zahl:
+
+   ```bash
+   df -h /mnt/media
+   sudo du -sh /mnt/media/opencloud
+   ```
+
+**1. Images laden und Kopie anlegen.** Ab `stop` ist OpenCloud nicht erreichbar, das Kopieren dauert je nach Datenmenge eine Weile. Die Kopie muss bei gestopptem Dienst entstehen, und zwar mit `cp -a`: OpenCloud speichert Freigaben, Versionen und IDs in erweiterten Dateiattributen, die andere Wege verlieren.
+
+```bash
+cd /opt/monorepo && git pull
+docker compose pull opencloud collaboration collabora collabora-proof-key
+docker compose stop collaboration opencloud
+sudo cp -a /mnt/media/opencloud /mnt/media/opencloud-vor-9.3 && echo "Kopie fertig"
+```
+
+Erst weitermachen, wenn „Kopie fertig“ dasteht.
+
+**2. OpenCloud:**
+
+```bash
+docker compose up -d --no-deps opencloud
+docker compose ps opencloud          # warten auf "healthy"
+docker compose up -d --no-deps collaboration
+docker exec opencloud opencloud search index --all-spaces
+```
+
+Testen: anmelden, Dateien ansehen, etwas suchen und nach etwa einer Minute ein Dokument öffnen, ändern und speichern. So lange braucht der Editor, um sich bei OpenCloud anzumelden.
+
+**3. Collabora:**
+
+```bash
+docker compose up -d collabora
+docker compose ps collabora          # warten auf "healthy"
+```
+
+Nach etwa einer Minute wieder ein Dokument öffnen, ändern und speichern. Danach je eine Datei mit Desktop- und Handy-App abgleichen.
+
+**Zurück:** Collabora hat keine eigenen Daten, dort genügt die alte Compose-Datei:
+
+```bash
+git checkout 15cff63 -- compose/cloud/collabora.yml
+docker compose up -d collabora
+```
+
+Bei OpenCloud gehört die Kopie dazu, weil 9.3 die Daten schon verändert haben kann. **Alles, was seit dem Update hochgeladen oder geändert wurde, liegt danach nur noch in `opencloud-9.3-verworfen`.**
+
+```bash
+docker compose stop collaboration opencloud
+sudo mv /mnt/media/opencloud /mnt/media/opencloud-9.3-verworfen
+sudo cp -a /mnt/media/opencloud-vor-9.3 /mnt/media/opencloud
+git checkout 15cff63 -- compose/cloud/opencloud.yml
+docker compose up -d --no-deps opencloud collaboration
+```
+
+Vor dem nächsten `git pull` die alten Dateien wieder verwerfen: `git restore --staged --worktree compose/cloud`.
+
+**Aufräumen** nach ein bis zwei Wochen ohne Probleme. Damit ist der Rückweg weg:
+
+```bash
+sudo rm -r /mnt/media/opencloud-vor-9.3
+sudo rm -rf /mnt/media/opencloud/search/bleve /mnt/media/opencloud/thumbnails/files
+```
+
 ### Immich: Valkey 8 auf 9
 
 Valkey (`immich-redis`) hält für Immich nur Zwischenstände und die Warteschlange der Hintergrundaufgaben, keine Fotos, Alben oder Konten. Immich 4 gibt selbst Version 9 vor. Einspielen erst, wenn Immich nach einem anderen Umbau (z. B. einem Postgres-Wechsel) wieder sauber läuft, sonst ist bei einem Fehler unklar, woran es liegt.
@@ -1415,7 +1491,14 @@ docker logs collaboration --since 15m 2>&1 | grep -iE 'error|proof' | tail -20
 
 - **`unable to get local issuer certificate`** (collabora): Collabora vertraut der lokalen CA nicht. Es holt die Dokumente per HTTPS bei `wopi.<domain>` und braucht dafür `/var/lib/apphost-ca/ca-bundle.crt` (`SSL_CERT_FILE` in `compose/cloud/collabora.yml`). `docker compose up -d --force-recreate collabora` hängt die Datei neu ein.
 - **`GetFile: … 127.0.0.1:9158: connect: connection refused`** (collaboration): Der Datendienst von OpenCloud nennt eine Adresse, die nur im eigenen Container gilt. `STORAGE_USERS_DATA_SERVER_URL` und `STORAGE_USERS_HTTP_ADDR` in `compose/cloud/opencloud.yml` müssen gesetzt sein; `docker compose up -d opencloud` übernimmt sie.
-- **`ProofKeys verification failed`** (collaboration): collaboration kennt noch den Signaturschlüssel eines früheren Collabora-Containers. Er wird nach einer Minute neu geholt; sonst `docker restart collaboration`.
+- **`ProofKeys verification failed`** (collaboration): collaboration kennt noch einen früheren Signaturschlüssel von Collabora. Er wird nach einer Minute neu geholt; sonst `docker restart collaboration`. Der Schlüssel liegt im Volume `apphost_collabora_proof_key` und bleibt auch bei Updates gleich. Neu ausstellen:
+
+  ```bash
+  docker compose rm -sf collabora collabora-proof-key
+  docker volume rm apphost_collabora_proof_key
+  docker compose up -d collabora
+  ```
+
 - **„Failed to establish socket connection“, danach weiß, nach kurzem Warten geht es wieder:** Traefik hat die Verbindung des Editors abgewiesen. Status 429 in der folgenden Ausgabe heißt, dass eine der Grenzen `rate-limit-collabora` oder `in-flight-collabora` (`config/traefik/dynamic/middlewares.yml`) zu niedrig ist:
 
   ```bash
@@ -1423,6 +1506,8 @@ docker logs collaboration --since 15m 2>&1 | grep -iE 'error|proof' | tail -20
   ```
 
 - **Nichts davon:** `docker logs collabora-discovery` ansehen und prüfen, ob der Browser `https://office.<domain>` ohne Zertifikatswarnung öffnet. In einem eingebetteten Fenster zeigt er die Warnung nicht zum Wegklicken an.
+
+Das Collabora-Image enthält seit 26.04 keine Shell: `docker exec -it collabora sh` geht nicht mehr. Logs kommen wie gewohnt aus `docker logs collabora`, Dateien aus dem Container mit `docker cp`.
 
 Zurück zum Dauerbetrieb: die drei Sablier-Labels an `collabora` entfernen (siehe „Einen Dienst dauerhaft wach halten“).
 

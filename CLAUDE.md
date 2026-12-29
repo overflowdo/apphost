@@ -66,6 +66,14 @@ Traefik, Single-Sign-on über Authelia. Auf dem Host liegt das Repo unter
   verliert es. `sablier-collabora` hat deshalb nur `blocking`. Collabora holt
   Dokumente selbst bei `wopi.<domain>` und braucht dafür die lokale CA
   (`SSL_CERT_FILE`).
+- **Collabora ist seit 26.04 ein Image ohne Shell** (kein bash, curl,
+  coolconfig). `docker exec collabora sh` und ein eigener `entrypoint` gehen
+  nicht; Optionen kommen über `extra_params`, der Healthcheck ist
+  `coolwsd --probe --use-env-vars`. Den Proof Key erzeugt der Einmal-Container
+  `collabora-proof-key` in ein Volume.
+- **OpenCloud speichert Metadaten in erweiterten Dateiattributen** (`user.oc.*`)
+  unter `/mnt/media/opencloud`. Kopien nur mit `cp -a` (oder `rsync -aX`), sonst
+  sind Freigaben, Versionen und IDs verloren.
 - **`.env` wird von drei Parsern gelesen** (`docker compose`, `source`, `grep`).
   Werte mit Sonderzeichen in einfachen Anführungszeichen, nie `$$`.
 - **Zertifikate:** Ohne echte Domain gibt es eine lokale CA
