@@ -202,8 +202,12 @@ start_bichon() {
 trap start_bichon EXIT
 
 sync_bichon() {  # <quelle> <ziel>
-    # logs und tmp gehören nicht zum Archiv.
-    rsync -a --delete --exclude=/logs --exclude=/tmp "$1/" "$2/"
+    # logs und tmp gehören nicht zum Archiv. exports (ab 2.x) sind fertige
+    # Downloads, also Mails, die schon im Archiv stehen; backup-staging ist
+    # Arbeitsplatz der Backup-Funktion. Bichon legt alle vier beim Start neu an.
+    # --delete-excluded räumt sie aus älteren Kopien.
+    rsync -a --delete --delete-excluded --exclude=/logs --exclude=/tmp \
+        --exclude=/exports --exclude=/backup-staging "$1/" "$2/"
 }
 
 copy_bichon() {

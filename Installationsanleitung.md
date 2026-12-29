@@ -1108,6 +1108,50 @@ docker start immich-postgres
 docker exec immich-postgres rm -rf /var/lib/postgresql/data/14.bak
 ```
 
+### Bichon: von 1.x auf 2.x
+
+Version 2 legt die Mails in einem neuen Format ab und wandelt alte Daten **nicht von selbst** um. Mit einem Datenordner aus 1.x startet sie zwar, zeigt aber nur eine Wartungsseite (Fehler 503, der Container gilt als `unhealthy`). Ein Verschlüsselungspasswort ist nicht nötig: Ohne `BICHON_ENCRYPT_PASSWORD` benutzt Version 2 denselben eingebauten Standardwert wie 1.x.
+
+**Vorher** sichern und die Kopie beiseitelegen, denn die nächste Nacht überschreibt sie:
+
+```bash
+backup-db
+sudo cp -a --reflink=auto /mnt/media/app-kopien/bichon /mnt/media/app-kopien/bichon-1.x
+```
+
+**Weg A: Das Archiv ist leer.** Mailspeicher und Suchindex aus 1.x löschen, Bichon legt sie neu an. Benutzer, Passwörter und Einstellungen liegen in `memdb` und bleiben erhalten. Diesen Weg nur nehmen, wenn wirklich keine Mails im Archiv sind:
+
+```bash
+cd /opt/monorepo && git pull
+docker compose pull bichon
+docker compose stop bichon
+V="$(docker volume inspect -f '{{.Mountpoint}}' apphost_bichon_data)"
+sudo rm -rf "${V:?}/bichon-storage" "${V:?}/bichon-indices"
+docker compose up -d bichon
+docker ps --filter name=bichon      # nach etwa 30 Sekunden "healthy"
+```
+
+**Weg B: Es sind Mails im Archiv**, oder es wurde eine Kopie aus 1.x zurückgespielt. Umwandeln braucht vorübergehend noch einmal so viel Platz, wie das Archiv groß ist:
+
+```bash
+cd /opt/monorepo && git pull
+docker compose pull bichon && docker compose up -d bichon   # zeigt die Wartungsseite
+docker exec -it bichon bichon-admin
+#   "Migrate v1.x Storage to v2.x" wählen, Ordner /data, nächste Frage leer lassen,
+#   1000 bestätigen, "Rebuild the search indexes now?" mit n beantworten
+docker compose restart bichon
+docker exec bichon bichon-admin reindex --yes --writer-memory-mb 128
+docker compose restart bichon
+```
+
+Den Suchindex im ersten Schritt gleich mit aufzubauen, scheitert in 2.4.9 an einer Sperre, die das Programm selbst noch hält („blob store is locked“). Deshalb der eigene Schritt danach. Die alten Daten bleiben beide Male liegen. Ist nach ein paar Tagen alles in Ordnung, lassen sie sich löschen:
+
+```bash
+docker exec bichon sh -c 'cd /data && rm -rf bichon-indices.old-* bichon-storage/keyspaces bichon-storage/*.jnl bichon-storage/version bichon-storage/lock'
+```
+
+**Zurück auf 1.6.2:** In `compose/communication/bichon.yml` wieder das alte Image eintragen (`rustmailer/bichon:1.6.2@sha256:1f15a8e3d64589f2a0d6e486004eb54f345741de6e7d3589d961a07c22ca8e00`), `docker compose up -d bichon`, dann `restore-db --file /mnt/media/app-kopien/bichon-1.x bichon`.
+
 ---
 
 ## 15. Proxmox-Backups einrichten
@@ -1276,9 +1320,13 @@ Der bisherige Stand bleibt als `/mnt/media/app-kopien/bichon.vor-restore-<zeit>`
 liegen. Ist alles in Ordnung, diesen Ordner von Hand löschen.
 
 > [!IMPORTANT]
-> Bichon 2.x wandelt die Daten von 1.x um. Vor so einem Update `backup-db`
-> ausführen und die Kopie beiseitelegen, denn die nächste Nacht überschreibt sie:
-> `sudo cp -a --reflink=auto /mnt/media/app-kopien/bichon /mnt/media/app-kopien/bichon-1.x`
+> Eine Kopie aus Bichon 1.x (auch aus einem älteren ZIP) läuft in 2.x erst nach
+> einer Umwandlung. `restore-db` weist beim Einspielen darauf hin, die Schritte
+> stehen in Kapitel 14 unter [Bichon: von 1.x auf 2.x](#bichon-von-1x-auf-2x),
+> Weg B. Umgekehrt lehnt `restore-db` eine Kopie aus 2.x ab, wenn 1.x installiert ist.
+
+Nicht in der Kopie sind `logs`, `tmp`, `exports` (fertige Export-Downloads, die Mails
+selbst stehen im Archiv) und `backup-staging`. Bichon legt diese Ordner neu an.
 
 ### Backup-Speicher festlegen
 

@@ -54,7 +54,7 @@ echo "▶ App-eigene Logins        (Nutzer / Passwort)"
 line "Grafana"    "$(env_val GRAFANA_ADMIN_USER) / $(env_val GRAFANA_ADMIN_PASSWORD)  [derzeit NICHT nutzbar: Anmeldung nur über Authelia/OIDC. Erst verwendbar, nachdem GF_AUTH_DISABLE_LOGIN_FORM in compose/monitoring/grafana.yml auf false gesetzt und Grafana neu erzeugt wurde.]"
 line "OpenCloud"  "SSO über Authelia (Nutzer oben; braucht Gruppe admins oder users)"
 line "ntfy"       "admin / $(env_val NTFY_ADMIN_PASSWORD)"
-line "Bichon"     "admin / admin@bichon   (Image-Standard; 1. Login ändern: Settings->Profile)"
+line "Bichon"     "admin / admin@bichon   (Image-Standard; beim 1. Login verlangt Bichon ein neues Passwort)"
 line "Grocy"      "SSO über Authelia (kein eigener Login)"
 line "Lyftr"      "eigenes Konto (beim 1. Aufruf registrieren), danach LYFTR_REGISTRATION=closed"
 echo
