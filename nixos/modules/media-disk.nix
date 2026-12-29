@@ -9,6 +9,12 @@
 # überlebt ein Neuformatieren der Platte (anders als eine btrfs-UUID, die man dann
 # nachziehen müsste). Hängst du die Platte an einen anderen scsi-Slot, hier anpassen.
 #
+# NICHT /dev/sdb eintragen (stand hier früher): sda/sdb vergibt der Kernel in der
+# Reihenfolge, in der die Platten antworten. Bei `virtio-scsi-single` hat jede Platte
+# ihren eigenen Controller, die Reihenfolge kann also von Boot zu Boot wechseln. Dann
+# ist /dev/sdb die Systemplatte, der Mount scheitert, und wegen nofail fällt das erst
+# bei `up` auf.
+#
 # nofail  -> die VM bootet auch durch, wenn die USB-Platte gerade nicht da ist.
 # x-systemd.device-timeout -> nicht ewig auf ein fehlendes Gerät warten.
 #
@@ -18,7 +24,7 @@
 { ... }:
 {
   fileSystems."/mnt/media" = {
-    device = "/dev/sdb";
+    device = "/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1";
     fsType = "btrfs";
     options = [
       "nofail"
