@@ -117,7 +117,7 @@ Das Skript gibt am Ende eine Zusammenfassung mit allen Warnungen aus. Anschließ
 2. Auf **ISO Images → Download from URL** klicken.
 3. Folgende URL eingeben:
    ```
-   https://channels.nixos.org/nixos-26.05/latest-nixos-minimal-x86_64-linux.iso
+   https://channels.nixos.org/nixos-26.11/latest-nixos-minimal-x86_64-linux.iso
    ```
 4. Auf **Query URL** klicken, danach auf **Download**.
 5. Warten, bis der Download abgeschlossen ist.
@@ -171,7 +171,7 @@ Die Platte muss der VM deshalb **als `scsi1`** durchgereicht werden – entweder
 
 ```bash
 # Beispiel: physische USB-/SATA-Platte an die VM 100 durchreichen
-qm set 100 -scsi1 /dev/disk/by-id/<deine-platte>
+qm set 100 -scsi1 /dev/disk/by-id/<deine-platte>,backup=0
 ```
 
 Prüfen lässt sich der Name nach dem ersten Boot in der VM mit `ls -l /dev/disk/by-id/`. Weicht er ab, den Pfad in `nixos/modules/media-disk.nix` anpassen und `rebuild` ausführen.
@@ -740,13 +740,149 @@ Für häufige Verwaltungsaufgaben sind Shell-Aliase definiert, die nach dem Logi
 | Alias          | Beschreibung                                                                                                                                                   |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `pull`         | Holt Repo-Updates (`git pull` in `/opt/monorepo`).                                                                                                            |
-| `update`       | `pull`, danach Flake-Inputs aktualisieren (zieht neue NixOS-Channel-Version) **und** sofort rebuilden.                                                         |
+| `update`       | `pull`, danach Flake-Inputs aktualisieren **und** sofort rebuilden. Bleibt in der NixOS-Version aus `flake.nix`, siehe [Versionswechsel](#von-nixos-2605-auf-2611-wechseln). |
 | `rebuild`      | System neu bauen und **sofort** aktivieren, ohne Flake-Inputs zu aktualisieren. Nützlich nach Änderungen an Konfigurationsdateien.                             |
 | `rebuild-boot` | System neu bauen, Aktivierung erst **beim nächsten Neustart**. Sinnvoll, wenn Kernel-Updates ein Reboot erfordern, ohne den laufenden Betrieb zu unterbrechen. |
 | `gc`           | Nix-Store aufräumen: löscht Generationen älter als 30 Tage und optimiert den Store (Deduplizierung via Hard-Links).                                            |
 
 > [!WARNING]
 > `update` und `rebuild` aktivieren die neue Konfiguration sofort (_switch_). Falls etwas schiefgeht, kann beim nächsten Reboot über das Boot-Menü eine ältere Generation ausgewählt werden (max. 10 Generationen werden vorgehalten).
+
+### Von NixOS 26.05 auf 26.11 wechseln
+
+NixOS 26.05 bekommt nur bis zum 31.12.2026 Sicherheitsupdates ([Ankündigung](https://nixos.org/blog/announcements/2026/nixos-2611/)). Welche Version läuft, steht in `flake.nix`. `update` bleibt innerhalb dieser Version, und RenovateBot meldet den Wechsel nicht.
+
+Geprüft am 29.12.2026: Das komplette System baut mit 26.11, und eine einfache Test-VM mit denselben Versionen startet mit eingeschaltetem Secure Boot. Nicht geprüft ist der Start auf der echten VM mit ihrer verschlüsselten Platte.
+
+| | 26.05 | 26.11 |
+| --- | --- | --- |
+| Kernel | 6.18.38 | 6.18.71 |
+| systemd | 260.2 | 262.2 |
+| Docker | 29.6.1 | 29.10.2 |
+| fail2ban | 1.1.0 | 1.1.1 |
+| OpenSSH | 10.3p1 | 10.6p2 |
+
+Die linke Spalte ist der Stand aus dem Repo. Lief auf dem Server zwischendurch `update`, ist er dort neuer.
+
+Während des Upgrades nur die Befehle aus diesem Abschnitt benutzen, **nicht `update`**: Der Alias holt ungeprüfte neuere Stände und aktiviert sie sofort.
+
+#### 1. Vorbereiten (alles läuft weiter)
+
+Bereitlegen: die **LUKS-Passphrase** und den Zugang zur Proxmox-Konsole der VM. Die Platte wird bei jedem Start mit der Passphrase entsperrt. Das TPM ist daran nicht beteiligt.
+
+In der VM:
+
+```bash
+nixos-version                     # 26.05…
+sudo nixos-rebuild list-generations | head -5   # Nummer der aktuellen Generation notieren
+sudo sbctl status                 # Secure Boot: Enabled
+df -h / /boot                     # / mindestens 15 GB frei, /boot mindestens 100 MB
+cd /opt/monorepo && sudo git status --short
+```
+
+Zeigt `git status` die Zeile ` M flake.lock`, stammt sie von einem früheren `update` und würde `pull` blockieren. Dann erst sichern und verwerfen:
+
+```bash
+cp flake.lock ~/flake.lock-26.05 && sudo git restore flake.lock
+```
+
+Danach das neue System holen und nur bauen. Am laufenden Server ändert das noch nichts:
+
+```bash
+pull
+cd /tmp && sudo nixos-rebuild build --flake path:/opt/monorepo#apphost
+```
+
+#### 2. Sichern
+
+Ein Proxmox-**Snapshot** geht bei dieser VM nicht: Die durchgereichte USB-Platte an `scsi1` unterstützt keine Snapshots. Es braucht ein **Backup** (vzdump), und die USB-Platte muss davon ausgenommen sein, sonst sichert Proxmox die vollen 4 TB mit.
+
+Auf dem Proxmox-Host:
+
+```bash
+qm config 100 | tee /root/vm100-vor-26.11.txt | grep scsi1
+```
+
+Fehlt in der Zeile `backup=0`, ergänzen und die Notiz neu schreiben (wirkt sofort, ohne Neustart):
+
+```bash
+qm set 100 -scsi1 "$(qm config 100 | sed -n 's/^scsi1: //p'),backup=0"
+qm config 100 | tee /root/vm100-vor-26.11.txt | grep scsi1
+```
+
+In der VM Dumps ziehen und den Stack anhalten, damit im Backup keine Datenbank mitten im Schreiben steckt:
+
+```bash
+backup-db && down
+```
+
+Auf dem Host sichern. `<storage>` ist der Speicher aus [Kapitel 15](#15-proxmox-backups-einrichten):
+
+```bash
+vzdump 100 --storage <storage> --mode snapshot --compress zstd --protected 1 --notes-template 'vor NixOS 26.11'
+```
+
+In der Ausgabe müssen `include disk 'scsi0'`, `'efidisk0'` (Secure-Boot-Schlüssel der VM) und `'tpmstate0'` stehen, dazu `exclude disk 'scsi1'` und am Ende `Backup job finished successfully`. Erst dann weitermachen. `--mode snapshot` meint hier nur, dass die VM weiterläuft.
+
+`/mnt/media` fasst das Upgrade nicht an. Ist das letzte Backup laut `backup-status` alt, vorher trotzdem die Wechselplatte anstecken und `backup-now` ausführen.
+
+#### 3. Einspielen
+
+```bash
+rebuild-boot
+sudo rm /tmp/result               # Verweis vom Probebau, würde sonst Speicher belegen
+sudo reboot
+```
+
+`rebuild-boot` statt `rebuild`: Kernel, systemd und Docker wechseln so in einem sauberen Neustart und nicht im laufenden Betrieb. In der Proxmox-Konsole die Passphrase eingeben.
+
+#### 4. Prüfen, dann den Stack starten
+
+```bash
+nixos-version                             # 26.11…
+sudo sbctl status                         # Secure Boot: Enabled
+systemctl --failed                        # leer
+mountpoint /mnt/media
+sudo fail2ban-client status sshd          # Jail läuft
+sudo nft list chain inet filter input | head -4   # policy drop
+sudo journalctl --disk-usage
+```
+
+Passt alles, `up` ausführen und eine Anmeldung über Authelia testen. Den Stack erst jetzt zu starten hält den Rückweg über das VM-Backup sauber.
+
+#### Rückweg
+
+| Was klemmt | Was hilft |
+| --- | --- |
+| 26.11 startet, aber etwas funktioniert nicht | Alte Generation, siehe unten |
+| 26.11 startet nicht oder nimmt die Passphrase nicht an | VM in Proxmox neu starten, im Boot-Menü (5 Sekunden, Pfeiltaste drücken) die notierte 26.05-Generation wählen, Passphrase eingeben, dann alte Generation festschreiben |
+| Firmware meldet „Access Denied“ oder „Security Violation“ | Beim Start `Esc`, _Device Manager → Secure Boot Configuration_, Haken bei _Attempt Secure Boot_ entfernen. Die Passphrase gilt weiter. Nach der Reparatur wieder einschalten |
+| Auch die alte Generation startet nicht oder die Platte lässt sich gar nicht entsperren | VM-Backup zurückspielen, siehe unten |
+
+**Alte Generation festschreiben** (in der VM, nachdem sie über das Boot-Menü gestartet ist):
+
+```bash
+sudo nix-env -p /nix/var/nix/profiles/system --switch-generation <nummer>
+sudo /nix/var/nix/profiles/system/bin/switch-to-configuration boot
+cd /opt/monorepo && sudo git checkout fa4d724 -- flake.nix flake.lock nixos/configuration.nix
+up
+```
+
+`<nummer>` ist die notierte 26.05-Generation. Der `git checkout` sorgt dafür, dass ein späteres `rebuild` nicht wieder 26.11 baut. Vor dem nächsten `pull`: `sudo git restore --staged --worktree flake.nix flake.lock nixos/configuration.nix`.
+
+**VM-Backup zurückspielen** (auf dem Proxmox-Host). Das ersetzt die Systemplatte samt Datenbanken durch den Stand des Backups, `/mnt/media` bleibt unberührt:
+
+```bash
+qm stop 100
+pvesm list <storage> --vmid 100           # Namen des Backups ablesen
+qmrestore <backup> 100 --force
+qm set 100 -scsi1 "$(sed -n 's/^scsi1: //p' /root/vm100-vor-26.11.txt)"
+qm start 100
+```
+
+Die `qm set`-Zeile ist nötig, weil Proxmox Platten mit `backup=0` beim Zurückspielen aus der Konfiguration nimmt. Ohne sie fehlt `/mnt/media`. Das Repo steht danach ebenfalls wieder auf dem alten Stand.
+
+**Fristen:** Die wöchentliche Aufräumaktion löscht Generationen, die älter als 30 Tage sind. Bis dahin sollte klar sein, dass 26.11 läuft. Das geschützte VM-Backup danach in Proxmox von Hand löschen.
 
 ### Docker-Stack verwalten
 
@@ -1261,12 +1397,18 @@ docker exec bichon sh -c 'cd /data && rm -rf bichon-indices.old-* bichon-storage
 Damit die komplette `apphost`-VM im Notfall wiederhergestellt werden kann, sollten regelmäßige Backups auf Ebene von Proxmox eingerichtet werden [[2]](#quelle-2). Proxmox bringt dafür ein eigenes Werkzeug mit, das sich vollständig über die Weboberfläche steuern lässt. Es sichert die Systemplatte der VM samt Konfiguration und TPM.
 
 > [!CAUTION]
-> **vzdump sichert `/mnt/media` NICHT.** Die 4-TB-Datenplatte ist per
-> `qm set 100 -scsi1 /dev/disk/by-id/…` als physisches Gerät durchgereicht, und
-> vzdump kann ausschließlich Volumes sichern, die auf einem PVE-Storage liegen –
-> ein durchgereichtes Rohgerät wird übersprungen. Ohne eine zweite Vorkehrung
-> lägen also **Immich-Fotos, OpenCloud-Dateien und
+> **Das VM-Backup soll `/mnt/media` nicht enthalten.** Die 4-TB-Datenplatte ist
+> per `qm set 100 -scsi1 /dev/disk/by-id/…` als physisches Gerät durchgereicht.
+> vzdump nimmt auch solche Platten mit, und zwar in voller Größe, solange an
+> `scsi1` nicht `backup=0` steht. Prüfen am Host:
+> `qm config 100 | grep scsi1`. Fehlt der Zusatz, in Proxmox unter
+> _VM → Hardware → Hard Disk (scsi1) → Edit → Advanced_ den Haken bei _Backup_
+> entfernen. Ohne eine zweite Vorkehrung
+> lägen damit **Immich-Fotos, OpenCloud-Dateien und
 > Radicale-Kalender auf genau einem Datenträger ohne jede Kopie**.
+>
+> Nach dem Zurückspielen eines VM-Backups fehlt `scsi1` in der Konfiguration und
+> muss mit demselben `qm set` wieder angehängt werden.
 >
 > Dafür gibt es das kalte Backup auf Wechselplatten: zwei USB-Platten im
 > Wechsel, die nur zum Sichern angesteckt und danach wieder abgezogen werden.

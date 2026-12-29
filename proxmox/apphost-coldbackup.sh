@@ -53,8 +53,9 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # --- 2. VM-Abbild -----------------------------------------------------------
-# Nur die Systemplatte; /mnt/media ist eine durchgereichte physische Platte und
-# von vzdump ohnehin nicht erfassbar – die sichert die VM selbst dateibasiert.
+# Nur die Systemplatte; /mnt/media sichert die VM selbst dateibasiert. Dafür muss
+# an scsi1 "backup=0" stehen (qm config 100), sonst nimmt vzdump die
+# durchgereichten 4 TB mit.
 log "vzdump VM $VMID"
 if vzdump "$VMID" --storage "$DATASTORE" --mode snapshot --notes-template '{{guestname}} kalt'; then
     log "vzdump fertig"

@@ -79,9 +79,9 @@ in
   #
   # Die eigentliche Sicherung der Nutzdaten. Bis hierher gab es sie NICHT:
   # /mnt/media ist eine per `qm set 100 -scsi1 …` durchgereichte physische
-  # Platte, und vzdump sichert ausschließlich Volumes, die auf einem
-  # PVE-Storage liegen. Fotos, Dokumente, Cloud-Dateien und Kalender lagen
-  # damit auf genau einem Datenträger ohne jede Kopie.
+  # Platte und gehört mit backup=0 vom VM-Backup ausgenommen, sonst nähme
+  # vzdump die vollen 4 TB mit. Fotos, Dokumente, Cloud-Dateien und Kalender
+  # lagen damit auf genau einem Datenträger ohne jede Kopie.
   #
   # Ablauf: Wechselplatte wird am Proxmox-Host angesteckt -> udev hängt den
   # PBS-Datastore ein (siehe proxmox/) -> der Timer hier merkt beim nächsten
