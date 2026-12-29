@@ -72,13 +72,14 @@
     #
     # EINMALIG BEIM UMSTELLEN: Der allererste rebuild nach dieser Änderung
     # spült trotzdem noch. Das Modul baut sein Skript als
-    #     include "/var/lib/nftables/deletions.nft"   # previous deletions
+    #     include "/run/nftables/deletions.nft"       # previous deletions
     #     include "<neues Lösch-Skript>"              # current deletions
     # und die gespeicherte Datei stammt noch aus der Generation davor – sie
     # enthält also "flush ruleset". Erst ExecStartPost überschreibt sie mit der
     # Fassung von hier. Nach diesem einen Mal also noch
     #   sudo systemctl restart docker
-    # Prüfen lässt sich das an  cat /var/lib/nftables/deletions.nft :
+    # Prüfen lässt sich das an  sudo cat /run/nftables/deletions.nft
+    # (früher /var/lib/nftables, seit NixOS 26.11 unter /run):
     # dort darf danach kein "flush ruleset" mehr stehen.
     flushRuleset = false;
     extraDeletions = ''

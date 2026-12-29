@@ -7,8 +7,9 @@ Stück Infrastruktur ohne Quelle im Repo wäre.
 ## Warum das so gebaut ist
 
 `/mnt/media` ist eine per `qm set 100 -scsi1 …` durchgereichte physische Platte.
-**vzdump sichert sie nicht** – es sichert nur Volumes, die auf einem PVE-Storage
-liegen. Fotos, Dokumente, Cloud-Dateien und Kalender lagen damit auf genau einem
+**vzdump soll sie nicht sichern**, dafür muss an `scsi1` der Zusatz `backup=0`
+stehen (siehe [Kapitel 15](../Installationsanleitung.md#15-proxmox-backups-einrichten)).
+Fotos, Dokumente, Cloud-Dateien und Kalender lagen damit auf genau einem
 Datenträger ohne jede Kopie. Deshalb zwei Wege in denselben Datastore:
 
 | Was | Von wo | Wie |

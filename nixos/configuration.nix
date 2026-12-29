@@ -13,6 +13,9 @@
   ];
 
   # System
+  # Bleibt beim Upgrade auf eine neue NixOS-Version stehen: Der Wert hält fest,
+  # mit welcher Version die Daten auf der Platte angelegt wurden, nicht welche
+  # Version läuft (die steht in flake.nix).
   system.stateVersion = "26.05";
 
   nixpkgs.config = {
@@ -441,15 +444,17 @@
   system.autoUpgrade.enable = false;
 
   # Journal mit persistenten Logs, 4GB Limit
-  services.journald.extraConfig = ''
-    Storage=persistent
-    Compress=yes
-    SystemMaxUse=4G
-    SystemKeepFree=1G
-    MaxRetentionSec=3months
-    ForwardToSyslog=no
-    Audit=yes
-  '';
+  # settings statt extraConfig: seit NixOS 26.11 gibt es extraConfig hier nicht
+  # mehr, der Build bricht damit ab.
+  services.journald.settings.Journal = {
+    Storage         = "persistent";
+    Compress        = true;
+    SystemMaxUse    = "4G";
+    SystemKeepFree  = "1G";
+    MaxRetentionSec = "3months";
+    ForwardToSyslog = false;
+    Audit           = true;
+  };
 
   # Nix-Daemon Härtung & GC
   nix = {
