@@ -762,7 +762,7 @@ Für häufige Verwaltungsaufgaben sind Shell-Aliase definiert, die nach dem Logi
 | `ntfy`          | Alle ntfy-Themen mit Zweck, Priorität und Adresse auflisten (aus `config/ntfy/topics.conf`), siehe [unten](#push-benachrichtigungen-ntfy) |
 | `ca`            | Lokales CA-Zertifikat ausgeben (zum Import in Browser/Handy)         |
 | `ca-neu`        | Server-Zertifikat neu ausstellen; `ca-neu --ca` = komplett neue CA  |
-| `backup-db`     | Anwendungskonsistente Datenbank-Dumps nach `/var/backups/apphost` ziehen (läuft sonst täglich 02:30) |
+| `backup-db`     | Anwendungskonsistente Datenbank-Dumps nach `/var/backups/apphost` ziehen und das Bichon-Mailarchiv kopieren (läuft sonst täglich 02:30) |
 | `help`          | Übersicht aller Verwaltungsbefehle                                  |
 
 ### Backup auf die Wechselplatte
@@ -773,7 +773,7 @@ Für häufige Verwaltungsaufgaben sind Shell-Aliase definiert, die nach dem Logi
 | `backup-check`  | Nur prüfen – läuft alles? Jederzeit gefahrlos aufrufbar             |
 | `backup-now`    | Sofort sichern, statt auf den 10-Minuten-Timer zu warten. Steckt keine Platte, passiert nichts. Gleichbedeutend mit dem Knopf auf `https://backup.<domain>` |
 | `backup-status` | Wann zuletzt gesichert, auf welche Platte, wie lange es lief        |
-| `restore-db`    | Datenbanken aus den Dumps zurückspielen (`--list` zeigt die vorhandenen an) |
+| `restore-db`    | Datenbanken aus den Dumps zurückspielen (`--list` zeigt die vorhandenen an), das Mailarchiv mit `restore-db bichon`, alles aus dem ZIP-Download mit `restore-db --zip <ordner>` |
 
 Einzelheiten zur Einrichtung stehen in [`proxmox/README.md`](proxmox/README.md).
 
@@ -1140,8 +1140,9 @@ Damit die komplette `apphost`-VM im Notfall wiederhergestellt werden kann, sollt
 
 Auf `https://backup.<domain>` gibt es unter **Dateien herunterladen** einen
 Link, der alle Nutzdateien als ein ZIP direkt auf das aktuelle Gerät lädt:
-Fotos (Immich), Cloud-Dateien (OpenCloud) und Kalender
-und Kontakte (Radicale). Jellyfin ist nicht dabei und für den Dienst gar nicht
+Fotos (Immich), Cloud-Dateien (OpenCloud), Kalender
+und Kontakte (Radicale), das Mailarchiv (Bichon) und die App-Daten von Immich,
+Vaultwarden, Grocy und Lyftr. Jellyfin ist nicht dabei und für den Dienst gar nicht
 sichtbar. Bereiche lassen sich einzeln abwählen, die Seite zeigt die Größe
 vorher an.
 
@@ -1152,8 +1153,56 @@ vorher an.
   Backup-Seite selbst nur ein Passwort braucht.
 - Vorschaubilder und umkodierte Videos fehlen absichtlich. Dateien, die nicht
   gelesen werden konnten, stehen im ZIP in `_NICHT_ENTHALTEN.txt`.
-- Das ist eine **Kopie der Dateien**, kein Ersatz für das Backup oben:
-  Datenbanken (Alben, Tags, Freigaben, Benutzer) sind nicht enthalten.
+- Das **Mailarchiv** ist die Kopie der letzten Nacht, ihr Stand steht auf der
+  Seite. Es enthält den Datenordner von Bichon, keine einzelnen `.eml`-Dateien,
+  und lässt sich nur mit Bichon lesen, am besten in derselben Version (steht im
+  ZIP in `STAND.txt`). Einzeln zurückspielen siehe
+  [Mailarchiv](#mailarchiv-bichon-sichern-und-zurückspielen).
+- Die **App-Daten** sind die Datenbank-Dumps der letzten Nacht (Immich: Alben,
+  Personen, Konten) samt Anhängen aus Vaultwarden und Bildern aus Grocy.
+- Das ZIP ist **nicht verschlüsselt**, der PC sollte es also sein. Die Einträge im
+  Vaultwarden-Tresor sind weiter mit dem Master-Passwort verschlüsselt, lesbar
+  sind dort nur Randdaten wie die E-Mail-Adresse. Bichon speichert auch die
+  Zugangsdaten der Mailkonten und ist hier ohne eigenes
+  `BICHON_ENCRYPT_PASSWORD` eingerichtet: Wer das ZIP hat, kommt
+  wahrscheinlich auch an diese Passwörter.
+- **Nicht enthalten** sind Zugangsdaten und Schlüssel des Servers (`.env`,
+  `secrets/`, Authelia, Zertifikate) und die Filme aus Jellyfin. Fürs Einspielen der
+  Daten braucht es sie nicht, für ein 1:1-Abbild des Servers bleibt das Backup oben.
+- Der Download zählt nicht als Backup: „Letztes Backup“ und die Alarme ändern sich
+  nur durch einen Lauf auf die Wechselplatte.
+
+#### Daten aus dem ZIP wieder einspielen
+
+Geht auf demselben Server und auf einem neu installierten. Dort vorher `up`
+ausführen und Immich, Grocy und Lyftr **einmal im Browser öffnen**, damit sie ihre
+Ordner anlegen. Immich, Vaultwarden und Bichon brauchen mindestens die Version, aus der
+das ZIP stammt.
+
+1. ZIP auf den Server kopieren und auf der Datenplatte entpacken (Platz für die
+   doppelte Größe einplanen):
+
+   ```bash
+   sudo mkdir -m 700 /mnt/media/einspielen
+   sudo unzip apphost-dateien-<datum>.zip -d /mnt/media/einspielen
+   ```
+
+2. Einspielen. Der Befehl fragt vor jedem Dienst nach:
+
+   ```bash
+   restore-db --dry-run --zip /mnt/media/einspielen   # Probelauf
+   restore-db --zip /mnt/media/einspielen             # alles
+   restore-db --zip /mnt/media/einspielen immich      # nur ein Dienst
+   ```
+
+3. In Immich unter _Administration → Jobs_ die Vorschaubilder und Videos für
+   fehlende Dateien neu erzeugen lassen.
+4. **Cloud-Dateien** lädt man über die OpenCloud-Oberfläche oder die Desktop-App
+   wieder hoch, sie liegen im ZIP als normale Ordner. Freigaben sind nicht dabei.
+5. Alles geprüft? Dann `/mnt/media/einspielen` löschen.
+
+Für Vaultwarden muss die E-Mail-Adresse in Authelia dieselbe sein wie vorher,
+darüber findet die Anmeldung den Tresor.
 
 Dienst: `compose/tools/backup-download.yml`, Code:
 `config/backup-download/server.py`.
@@ -1205,6 +1254,30 @@ gunzip -c /var/backups/apphost/vaultwarden_<stamp>.sqlite.gz \
 docker compose start vaultwarden
 ```
 
+
+### Mailarchiv (Bichon) sichern und zurückspielen
+
+Bichon hat keine Datenbank, die sich dumpen ließe: Mails, Suchindex und Konten
+liegen in mehreren Speichern, die zueinander passen müssen. Derselbe nächtliche
+Lauf (`backup-db`, 02:30) kopiert deshalb erst bei laufendem Dienst vor, hält
+Bichon für den letzten Abgleich an (normalerweise wenige Sekunden) und legt die
+fertige Kopie unter `/mnt/media/app-kopien/bichon` ab. Von dort kommt sie auf die
+Wechselplatte und in den ZIP-Download. Es gibt genau einen Stand, ältere liegen
+auf den Wechselplatten.
+
+```bash
+restore-db --dry-run bichon                          # Probelauf
+restore-db bichon                                    # letzte Kopie einspielen
+restore-db --file "/pfad/Mailarchiv (Bichon)" bichon # aus dem entpackten ZIP
+```
+
+Der bisherige Stand bleibt als `/mnt/media/app-kopien/bichon.vor-restore-<zeit>`
+liegen. Ist alles in Ordnung, diesen Ordner von Hand löschen.
+
+> [!IMPORTANT]
+> Bichon 2.x wandelt die Daten von 1.x um. Vor so einem Update `backup-db`
+> ausführen und die Kopie beiseitelegen, denn die nächste Nacht überschreibt sie:
+> `sudo cp -a --reflink=auto /mnt/media/app-kopien/bichon /mnt/media/app-kopien/bichon-1.x`
 
 ### Backup-Speicher festlegen
 
@@ -1314,7 +1387,7 @@ Erst durch Authelia bzw. das Rate-Limit, dann Sablier: Anfragen, die ohnehin abg
 - **Homepage:** Der Statuspunkt der schlafenden Dienste ist **orange**, solange sie schlafen (oder gerade aufwachen), grün, wenn sie wach sind, und rot nur, wenn ein wacher Dienst einen Fehler meldet. Die Abfrage läuft über den kleinen Dienst **`sablier-status`** (nginx, ca. 10 MB, `config/sablier-status/nginx.conf`): Er fragt den Container direkt, nicht über Traefik, und weckt deshalb nichts. Ist der Container nicht erreichbar, antwortet er mit dem Code 555, den `config/homepage/custom.css` orange färbt (Tooltip „HTTP-Status 555“). Ein Container, der beim Start immer wieder abstürzt, sieht dort genauso aus wie ein schlafender; dafür gibt es den Alert `TargetDownWhileAwake`. Ein Klick auf die Kachel weckt den Dienst.
 - **Monitoring:** Für schlafende Container gibt es keinen `ContainerDown`-Alert (er wäre im Schlaf immer an). Stattdessen meldet `TargetDownWhileAwake`, wenn Immich oder Grafana **wach** sind, aber nicht antworten. Beim Aufwachen können kurz 504-Antworten auftauchen; `TraefikHighErrorRate` meldet sie erst, wenn sie fünf Minuten lang anhalten.
 - **Datenbank-Backup:** `backup-db` (02:30) weckt `immich-postgres` für den Dump selbst auf; Sablier legt es danach wieder schlafen. Die SQLite-Dumps (Grafana, Lyftr) lesen direkt aus dem Volume und funktionieren auch im Schlaf.
-- **Restore:** `restore-db` für Immich verlangt ein laufendes `immich-postgres` – vorher `docker start immich-postgres`.
+- **Restore:** `restore-db` startet `immich-postgres` selbst, wenn es schläft.
 
 ### Nützliche Befehle
 

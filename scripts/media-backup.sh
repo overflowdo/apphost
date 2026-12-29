@@ -235,6 +235,8 @@ fi
 #   *_immich_ml_cache          Modell-Cache, lädt sich neu
 #   *_immich_cache             Immichs /cache (seit v4), lädt sich neu
 #   *_jellyfin_cache           Thumbnails, bauen sich neu
+#   app-kopien/.*              Arbeitsordner von backup-databases.sh; die fertigen
+#                              Kopien (bichon, app-daten) kommen mit
 # Alles andere kommt mit – auch Volumes, an die gerade niemand denkt. Der
 # Fehlerfall dieser Richtung ist "unnötig gesichert", der umgekehrten "still
 # verloren". Nur einer der beiden tut weh.
@@ -274,6 +276,7 @@ if proxmox-backup-client backup \
         --repository "$REPO" \
         --backup-id apphost \
         --exclude '/jellyfin' \
+        --exclude '/app-kopien/.*' \
         --exclude '/apphost_prometheus_data' \
         --exclude '/apphost_loki_data' \
         --exclude '/apphost_immich_ml_cache' \

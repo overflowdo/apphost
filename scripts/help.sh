@@ -33,7 +33,8 @@ cat <<'EOF'
     ca-neu         Server-Zertifikat neu ausstellen (Geräte: nichts zu tun)
                    ca-neu --ca: komplett neue CA – danach überall neu importieren.
                    Gleiches wie die Knöpfe auf https://ca.<domain>/renew/
-    backup-db      Datenbank-Dumps nach /var/backups/apphost (täglich 02:30 automatisch)
+    backup-db      Datenbank-Dumps nach /var/backups/apphost (täglich 02:30 automatisch),
+                   dazu die Kopie des Bichon-Mailarchivs (Bichon steht dafür kurz)
 
   Backup auf Wechselplatte
     backup-setup   EINMALIG nach der Installation: fragt die PBS-Zugangsdaten
@@ -44,7 +45,9 @@ cat <<'EOF'
                    Steckt keine Platte, passiert nichts. Gleiches wie der Knopf
                    auf https://backup.<domain>
     backup-status  Wann zuletzt gesichert, auf welche Platte, wie lange es lief
-    restore-db     Datenbanken aus den Dumps zurückspielen (--list zeigt sie an)
+    restore-db     Datenbanken aus den Dumps zurückspielen (--list zeigt sie an),
+                   das Mailarchiv mit: restore-db bichon,
+                   alles aus dem ZIP-Download mit: restore-db --zip <ordner>
 
     help           Diese Übersicht
 

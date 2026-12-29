@@ -48,6 +48,14 @@ chown "$REMAP_BASE:$REMAP_BASE" "$dir"
 chmod 0770 "$dir"
 echo "  $dir -> $REMAP_BASE:$REMAP_BASE (0770)"
 
+# Kopie des Bichon-Mailarchivs (scripts/backup-databases.sh), gelesen vom
+# Container backup-download. 0700: darin liegt die gesamte Korrespondenz.
+dir="$MEDIA_ROOT/app-kopien"
+mkdir -p "$dir"
+chown "$REMAP_BASE:$REMAP_BASE" "$dir"
+chmod 0700 "$dir"
+echo "  $dir -> $REMAP_BASE:$REMAP_BASE (0700)"
+
 # OpenCloud läuft als Container-UID 1000 (nicht root) -> Host-UID = Basis+1000.
 # Owner Basis+0 würde dem Prozess bei 0770 jeden Zugriff verweigern, der
 # eingebettete NATS/JetStream könnte seinen Store nicht anlegen ("storage

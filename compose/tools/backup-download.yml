@@ -4,7 +4,7 @@ services:
   #
   # Warum NICHT im backup-trigger-Container: der darf absichtlich nichts lesen
   # (siehe compose/tools/backup-trigger.yml). Dieser Dienst liest dagegen alle
-  # Fotos, Dokumente, Cloud-Dateien und Kalender. Deshalb eigener Container,
+  # Fotos, Cloud-Dateien, Kalender und Mails. Deshalb eigener Container,
   # alles read-only, und in Authelia ein zweiter Faktor nur für /download
   # (config/authelia/configuration.yml).
   #
@@ -29,6 +29,12 @@ services:
       - /mnt/media/immich:/data/fotos:ro
       - /mnt/media/opencloud:/data/cloud:ro
       - /mnt/media/radicale:/data/kalender:ro
+      # Nächtliche Kopien (scripts/backup-databases.sh): Bichon-Mailarchiv und
+      # App-Daten. Nicht die Volumes der laufenden Dienste: die wären mitten im
+      # Schreiben gelesen. Der Elternordner, weil die Kopien per rename
+      # getauscht werden – ein Mount auf app-kopien/bichon zeigte danach weiter
+      # die alte.
+      - /mnt/media/app-kopien:/data/app-kopien:ro
     environment:
       TZ: Europe/Berlin
       PYTHONDONTWRITEBYTECODE: "1"

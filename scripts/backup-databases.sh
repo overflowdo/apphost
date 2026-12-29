@@ -17,6 +17,9 @@
 #               laufende Datenbanken gedacht und kopiert eine in sich stimmige
 #               Momentaufnahme, auch wenn parallel geschrieben wird. Ein simples
 #               `cp` wäre genau das nicht.
+#   - Bichon:   keine Datenbank, die sich dumpen ließe (eigener Blob-Speicher
+#               plus Suchindex). Der Dienst wird für den letzten Abgleich kurz
+#               angehalten, die Kopie landet unter /mnt/media/app-kopien/bichon.
 #
 # Aufruf: sudo bash scripts/backup-databases.sh
 # Automatisch: systemd-Timer apphost-db-backup (nixos/modules/backup.nix), 02:30.
@@ -27,6 +30,8 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/apphost}"
 KEEP_DAYS="${KEEP_DAYS:-14}"
+MEDIA_DIR="${MEDIA_DIR:-/mnt/media}"
+COPY_ROOT="$MEDIA_DIR/app-kopien"
 STAMP="$(date +%Y-%m-%d_%H%M%S)"
 
 # BACKUP_AGE_RECIPIENT aus der .env holen (optional, siehe unten). Bewusst
@@ -167,6 +172,97 @@ for entry in "${SQLITE_DBS[@]}"; do
     note "$name -> $(basename "$out").gz ($(du -h "$out.gz" | cut -f1))"
 done
 
+# --- Bichon (Mailarchiv) ----------------------------------------------------
+# Bichon verteilt seinen Zustand auf mehrere Speicher (memdb, bichon-storage,
+# bichon-indices), die zueinander passen müssen. Eine Kopie im laufenden Betrieb
+# kann jeden davon an einer anderen Stelle erwischen. Deshalb:
+#   1. rsync bei laufendem Dienst – holt die Masse, darf unsauber sein
+#   2. Dienst anhalten, zweiter rsync – nur noch die Änderungen, also kurz
+#   3. Dienst starten, fertigen Stand per rename an seinen Platz tauschen
+# So steht Bichon Sekunden statt der ganzen Kopierdauer. Kopiert wird der ganze
+# Datenordner ohne Annahmen über den Aufbau: Version 2.x legt die Mails anders
+# ab als 1.x.
+#
+# Ziel ist die Datenplatte und nicht /var/backups/apphost: das Archiv kann viele
+# GB groß werden und würde die Systemplatte füllen. Von dort nehmen es der
+# ZIP-Download (compose/tools/backup-download.yml) und die Wechselplatte mit.
+# .bichon-abgleich bleibt absichtlich liegen, sonst wäre jeder Lauf eine
+# Vollkopie. Auf btrfs teilen sich beide Ordner den Platz (--reflink).
+bichon_stopped=false
+start_bichon() {
+    [[ "$bichon_stopped" == true ]] || return 0
+    if docker start bichon >/dev/null; then
+        bichon_stopped=false
+    else
+        echo "  ! bichon ließ sich nicht wieder starten – von Hand: docker start bichon" >&2
+        fail=1
+    fi
+}
+# Auch bei Abbruch wieder starten, sonst bliebe das Mailarchiv aus.
+trap start_bichon EXIT
+
+sync_bichon() {  # <quelle> <ziel>
+    # logs und tmp gehören nicht zum Archiv.
+    rsync -a --delete --exclude=/logs --exclude=/tmp "$1/" "$2/"
+}
+
+copy_bichon() {
+    local src staging="$COPY_ROOT/.bichon-abgleich" new="$COPY_ROOT/.bichon-neu"
+    local target="$COPY_ROOT/bichon" old="$COPY_ROOT/.bichon-alt" image owner rc=0 t0
+    src="$(docker volume inspect -f '{{.Mountpoint}}' apphost_bichon_data 2>/dev/null || true)"
+    if [[ -z "$src" ]]; then
+        note "bichon: Volume apphost_bichon_data nicht gefunden – übersprungen"
+        return 0
+    fi
+    # Ohne die Platte landete die Kopie unbemerkt auf der Systemplatte.
+    if ! mountpoint -q "$MEDIA_DIR"; then
+        echo "  ! bichon: $MEDIA_DIR ist nicht eingehängt – keine Kopie" >&2
+        return 1
+    fi
+    owner="$(stat -c '%u:%g' "$src")"
+    image="$(docker inspect -f '{{.Config.Image}}' bichon 2>/dev/null || echo unbekannt)"
+    # Besitzer = Container-root (userns-remap), sonst kann backup-download den
+    # Ordner trotz DAC_READ_SEARCH nicht lesen.
+    mkdir -p "$COPY_ROOT" "$staging" || return 1
+    chown "$owner" "$COPY_ROOT" && chmod 0700 "$COPY_ROOT" || return 1
+
+    # 24 = Dateien verschwanden während des Kopierens; bei laufendem Dienst normal.
+    sync_bichon "$src" "$staging" || rc=$?
+    [[ "$rc" -eq 0 || "$rc" -eq 24 ]] || return 1
+
+    t0=$SECONDS
+    if [[ "$(docker inspect -f '{{.State.Running}}' bichon 2>/dev/null)" == true ]]; then
+        bichon_stopped=true
+        # 120 s statt der üblichen 10: ein SIGKILL mitten im Schreiben wäre
+        # genau der unsaubere Zustand, den wir vermeiden wollen.
+        docker stop -t 120 bichon >/dev/null || { start_bichon; return 1; }
+    fi
+    rc=0
+    sync_bichon "$src" "$staging" || rc=$?
+    start_bichon
+    [[ "$rc" -eq 0 ]] || return 1
+    t0=$((SECONDS - t0))
+
+    rm -rf "$new" "$old" || return 1
+    cp -a --reflink=auto "$staging" "$new" || return 1
+    {
+        echo "Kopie des Bichon-Mailarchivs vom $(date '+%Y-%m-%d %H:%M')"
+        echo "Image: $image"
+        echo "Lesbar nur mit Bichon, am besten in derselben Version."
+        echo "Zurückspielen: restore-db bichon (Installationsanleitung, Kapitel 15)"
+    } > "$new/STAND.txt" || return 1
+    chown "$owner" "$new/STAND.txt" || return 1
+    if [[ -d "$target" ]]; then mv -T "$target" "$old" || return 1; fi
+    mv -T "$new" "$target" || return 1
+    rm -rf "$old"
+    note "bichon -> $target ($(du -sh "$target" | cut -f1), Dienst ${t0}s angehalten)"
+}
+
+if ! copy_bichon; then
+    echo "  ! Kopie von bichon fehlgeschlagen – der vorherige Stand bleibt liegen" >&2
+    fail=1
+fi
+
 # --- Optionale Verschlüsselung ---------------------------------------------
 # Auf der Platte reichen 0700/0600 zusammen mit der LUKS-Verschlüsselung des
 # Roots. Verlässt ein Backup aber das Haus (Proxmox-Storage auf einem NAS,
@@ -191,6 +287,58 @@ if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
 fi
 
 chmod 0600 "$BACKUP_DIR"/* 2>/dev/null || true
+
+# --- App-Daten für den ZIP-Download ------------------------------------------
+# Was man neben Fotos, Cloud, Kalender und Mails braucht, um die eigenen Daten
+# wieder einzuspielen: die neuesten Dumps und die Dateien, die daneben liegen
+# (Anhänge aus Vaultwarden, Bilder aus Grocy). Der Container backup-download
+# sieht nur diesen Ordner, nicht /var/backups/apphost – dort liegen auch die
+# Dumps von Authelia, Grafana und ntfy, die nicht in ein ZIP auf dem PC gehören.
+# Aus demselben Grund fehlen Vaultwardens rsa_key.pem und config.json
+# (Signaturschlüssel, Admin-Token): eine Neuinstallation erzeugt sie neu.
+# Steht nach der Verschlüsselung, damit mit BACKUP_AGE_RECIPIENT die .age-Dateien
+# im ZIP landen und kein Klartext.
+copy_app_data() {
+    local target="$COPY_ROOT/app-daten" new="$COPY_ROOT/.app-daten-neu" old="$COPY_ROOT/.app-daten-alt"
+    local base owner name dump entry volume sub dest mp
+    mountpoint -q "$MEDIA_DIR" || { echo "  ! $MEDIA_DIR ist nicht eingehängt" >&2; return 1; }
+    # Container-root auf dem Host (userns-remap), wie in media-backup.sh.
+    base="$(grep -m1 '^dockremap:' /etc/subuid 2>/dev/null | cut -d: -f2 || true)"
+    owner="${base:-0}:${base:-0}"
+    rm -rf "$new" "$old" || return 1
+    mkdir -p "$new/datenbanken" || return 1
+    for name in immich-postgres vaultwarden grocy lyftr; do
+        dump="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${name}_*" -printf '%T@ %p\n' | sort -rn | head -1 | cut -d' ' -f2-)"
+        [[ -n "$dump" ]] || continue
+        cp -p "$dump" "$new/datenbanken/" || return 1
+    done
+    # "<docker-volume>:<ordner-im-volume>:<ziel>"
+    for entry in "apphost_vaultwarden_data:attachments:vaultwarden/attachments" \
+                 "apphost_vaultwarden_data:sends:vaultwarden/sends" \
+                 "apphost_grocy_config:data/storage:grocy/storage"; do
+        IFS=':' read -r volume sub dest <<< "$entry"
+        mp="$(docker volume inspect -f '{{.Mountpoint}}' "$volume" 2>/dev/null || true)"
+        [[ -n "$mp" && -d "$mp/$sub" ]] || continue
+        mkdir -p "$new/$dest" || return 1
+        rsync -a "$mp/$sub/" "$new/$dest/" || return 1
+    done
+    {
+        echo "App-Daten vom $(date '+%Y-%m-%d %H:%M')"
+        echo "Dumps von Immich, Vaultwarden, Grocy und Lyftr samt Anhängen und Bildern."
+        echo "Zurückspielen: restore-db --zip <entpackter Ordner> (Installationsanleitung, Kapitel 15)"
+    } > "$new/STAND.txt" || return 1
+    chown -R "$owner" "$new" || return 1
+    chown "$owner" "$COPY_ROOT" && chmod 0700 "$COPY_ROOT" || return 1
+    if [[ -d "$target" ]]; then mv -T "$target" "$old" || return 1; fi
+    mv -T "$new" "$target" || return 1
+    rm -rf "$old"
+    note "App-Daten für den ZIP-Download -> $target ($(du -sh "$target" | cut -f1))"
+}
+
+if ! copy_app_data; then
+    echo "  ! App-Daten für den ZIP-Download nicht aktualisiert" >&2
+    fail=1
+fi
 
 # --- Aufräumen --------------------------------------------------------------
 deleted="$(find "$BACKUP_DIR" -maxdepth 1 -type f -mtime "+$KEEP_DAYS" -print -delete | wc -l)"

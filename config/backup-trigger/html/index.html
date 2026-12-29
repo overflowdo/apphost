@@ -91,7 +91,10 @@
       Das ZIP entsteht beim Herunterladen und ist nicht komprimiert, also etwa
       so groß wie die Summe oben. Vorher prüfen, ob auf dem Gerät genug Platz
       ist. Es geht nur ein Download gleichzeitig. Vorschaubilder und
-      umkodierte Videos fehlen absichtlich, sie entstehen neu. Für diesen
+      umkodierte Videos fehlen absichtlich, sie entstehen neu. Mailarchiv
+      und App-Daten sind der Stand der letzten Nacht. Einspielen mit
+      <code>restore-db --zip</code>. Zugangsdaten und Schlüssel des Servers
+      sind nicht enthalten. Für diesen
       Download fragt die Anmeldung den zweiten Faktor ab. Was nicht gelesen
       werden konnte, steht im ZIP in <code>_NICHT_ENTHALTEN.txt</code>.
     </p>
@@ -225,6 +228,13 @@ async function loadAreas() {
       if (el) el.textContent = typeof a.bytes === 'number'
         ? fmtBytes(a.bytes) + ' · ' + a.files.toLocaleString('de-DE') + ' Dateien'
         : fmtBytes(null);
+      // "stand" gibt es nur bei Bereichen, die aus einer nächtlichen Kopie
+      // kommen (Mailarchiv). null = die erste Kopie steht noch aus.
+      if (el && 'stand' in a) {
+        el.textContent = a.stand
+          ? el.textContent + ' · Stand ' + new Date(a.stand * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })
+          : 'noch keine Kopie (entsteht nachts)';
+      }
     }
     msg.className = s.busy ? 'msg warn' : 'msg';
     msg.textContent = s.busy ? 'Gerade läuft schon ein Download. Ein zweiter startet erst danach.' : '';

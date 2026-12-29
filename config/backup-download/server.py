@@ -3,7 +3,7 @@
 Warum ein eigener, winziger Dienst und nicht der backup-trigger-Container:
 backup-trigger darf bewusst NICHTS lesen außer seinem eigenen Verzeichnis. Wer
 ihn übernimmt, kann höchstens ein Backup auslösen. Dieser Dienst hier liest
-dagegen alle Fotos, Dokumente, Cloud-Dateien und Kalender – er bekommt deshalb
+dagegen alle Fotos, Cloud-Dateien, Kalender, Mails und App-Datenbanken – er bekommt deshalb
 seinen eigenen Container, nur Lesezugriff und hinter Authelia einen zweiten
 Faktor (config/authelia/configuration.yml).
 
@@ -72,6 +72,31 @@ AREAS = [
         "skip_paths": set(),
         "skip_names": {".Radicale.cache", ".Radicale.lock", ".Radicale.tmp"},
     },
+    {
+        # Nächtliche, bei angehaltenem Dienst gezogene Kopie
+        # (scripts/backup-databases.sh), nicht der laufende Datenordner. Deshalb
+        # zeigt die Seite dafür einen Stand an ("stand_file").
+        "id": "mail",
+        "name": "Mailarchiv (Bichon)",
+        "root": "/data/app-kopien",
+        "sub": "bichon",
+        "skip_paths": set(),
+        "skip_names": set(),
+        "stand_file": "STAND.txt",
+    },
+    {
+        # Dumps von Immich, Vaultwarden, Grocy und Lyftr samt Anhängen und
+        # Bildern. Ohne sie ließen sich die Fotos zwar kopieren, aber Alben,
+        # Personen und Tresor nicht wieder einspielen. Server-Schlüssel (.env,
+        # Authelia) sind bewusst nicht dabei.
+        "id": "apps",
+        "name": "App-Daten (Immich, Vaultwarden, Grocy, Lyftr)",
+        "root": "/data/app-kopien",
+        "sub": "app-daten",
+        "skip_paths": set(),
+        "skip_names": set(),
+        "stand_file": "STAND.txt",
+    },
 ]
 AREA_BY_ID = {a["id"]: a for a in AREAS}
 
@@ -128,6 +153,14 @@ def walk_area(area, errors):
                 continue
             arc = f"{area['name']}/{rel_dir}/{name}" if rel_dir else f"{area['name']}/{name}"
             yield path, arc, st
+
+
+def area_stand(area):
+    """Zeitpunkt der Kopie (epoch), None = noch keine Kopie vorhanden."""
+    try:
+        return int(os.stat(os.path.join(area["root"], area["sub"], area["stand_file"])).st_mtime)
+    except OSError:
+        return None
 
 
 def compute_sizes():
@@ -259,7 +292,8 @@ class Handler(BaseHTTPRequestHandler):
                 "computed_at": at,
                 "busy": DOWNLOAD_SLOT._value == 0,
                 "bereiche": [
-                    {"id": a["id"], "name": a["name"], **sizes.get(a["id"], {})}
+                    {"id": a["id"], "name": a["name"], **sizes.get(a["id"], {}),
+                     **({"stand": area_stand(a)} if "stand_file" in a else {})}
                     for a in AREAS
                 ],
             })
