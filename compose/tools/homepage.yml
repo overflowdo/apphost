@@ -1,7 +1,7 @@
 name: apphost
 services:
   homepage:
-    image: ghcr.io/gethomepage/homepage:v1.13.2@sha256:a0b71c8e757298d02560186bab9fbe3fc2d375c523a62cc1019177b37e48aa28
+    image: ghcr.io/gethomepage/homepage:v2.10.0@sha256:4bc3722255a9265326a963ec0897fd4281a3431f7506e0b4f72dd51187f2242f
     container_name: homepage
     restart: unless-stopped
     runtime: runc
@@ -22,6 +22,10 @@ services:
       TZ: Europe/Berlin
       LOG_LEVEL: warn
       HOMEPAGE_ALLOWED_HOSTS: "*" # we handle this through traefik
+      # Die eigene Anmeldung (HOMEPAGE_AUTH_ENABLED) und die MCP-Schnittstelle
+      # (HOMEPAGE_MCP_ENABLED), beide neu in Version 2, bleiben aus: Die
+      # Anmeldung macht Authelia am Router, eine zweite dahinter brächte nur
+      # einen weiteren Login. MCP könnte die Konfiguration lesen und ändern.
       # Adressen für config/homepage/services.yaml. Hier stehen sie, weil nur
       # Compose ${DOMAIN} und die ${*_SUBDOMAIN} aus der .env auflöst; Homepage
       # ersetzt {{HOMEPAGE_VAR_...}} beim Laden der Konfiguration. Werte 1:1 aus
@@ -51,6 +55,10 @@ services:
       - /tmp:size=64m,mode=1777
     deploy:
       resources:
+        # Gemessen mit dieser Konfiguration: v2.10.0 rund 110 MiB nach dem
+        # Start, bei 1900 Seitenaufrufen in Folge höchstens 186 MiB (v1.13.2:
+        # 95 bzw. 116 MiB bei 400). Version 2 baut die Seite bei jedem Aufruf
+        # neu auf, statt sie zwischenzuspeichern.
         limits: {cpus: "0.5", memory: 256M}
         reservations: {memory: 64M}
     healthcheck:
