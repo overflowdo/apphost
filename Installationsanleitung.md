@@ -1057,62 +1057,42 @@ docker logs -f immich-server      # warten auf "Immich Server is listening"
 
 Bleibt die Karte leer oder scheitert die Anmeldung, zuerst in die Browser-Konsole schauen: Seit Version 4 sendet Immich eigene Sicherheits-Header (CSP). Zum Eingrenzen lassen sie sich mit `IMMICH_HELMET_FILE: "false"` am `immich-server` abschalten.
 
-### Immich: Postgres 14 auf 19
+### Immich: Postgres-Hauptversion wechseln
 
-Erst machen, wenn Immich 4.0.1 ein paar Tage sauber läuft. Pflicht ist der Wechsel noch nicht, aber Immich empfiehlt ihn und will Versionen unter 18 ab Immich 5 nicht mehr unterstützen.
+Immichs Datenbank läuft seit dem 29.12.2026 auf Postgres 19 (vorher 14). Kleinere Updates desselben Images (`19-…`) sind ein normales `docker compose up -d`. Bei einer neuen **Hauptversion** passt das Image nicht mehr zu den Daten im Volume, der Container startet dann nicht. Immich stellt dafür ein `-upgrade`-Image bereit, das die Daten beim Start kopiert und umwandelt. So lief es von 14 auf 19, die nächste Version geht genauso (Zahlen und Image-Tags anpassen):
 
-Welches Postgres läuft, bestimmt `IMMICH_POSTGRES_IMAGE` in der `.env`; ohne den Eintrag ist es Postgres 14. Der Merge allein ändert also nichts an der Datenbank. Für die Umstellung gibt es ein eigenes Image (`-upgrade`), das die Daten beim Start kopiert und umwandelt. Der alte Bestand bleibt als `14.bak` im Volume liegen, es muss also Platz für eine zweite Kopie frei sein.
+1. Platz prüfen: `docker exec immich-postgres du -sh /var/lib/postgresql/data` muss noch einmal frei sein (`df -h /var/lib/docker`). Dann `backup-db`.
+2. `docker compose stop immich-server immich-machine-learning`
+3. In `compose/media/immich.yml` beim `immich-postgres` das `-upgrade`-Image eintragen (damals `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade`), dann:
 
-```bash
-cd /opt/monorepo
-df -h /var/lib/docker                                       # freier Platz
-docker start immich-postgres
-docker exec immich-postgres du -sh /var/lib/postgresql/data # so viel wird gebraucht
+   ```bash
+   docker compose up -d immich-postgres
+   docker logs -f immich-postgres      # warten auf "Major upgrade 14 -> 19 complete"
+   ```
 
-backup-db
-docker compose stop immich-server immich-machine-learning
-```
+   Immich solange nicht öffnen und den Container nicht neu starten.
+4. Dasselbe Image ohne `-upgrade` eintragen (es ist nur für die Umwandlung da) und starten:
 
-In die `.env` eintragen:
+   ```bash
+   docker compose up -d immich-server immich-machine-learning
+   docker exec immich-postgres psql -U immich -d immich -c 'select version()'
+   backup-db
+   ```
 
-```bash
-IMMICH_POSTGRES_IMAGE=ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade@sha256:2f889bba4bae8f4dea738d6211339cd062a9ff59793d8eeafc820e2874c4d5ed
-```
-
-Umwandeln und warten, bis im Log `Major upgrade 14 -> 19 complete` steht. Den Container währenddessen nicht neu starten:
-
-```bash
-docker compose up -d immich-postgres
-docker logs -f immich-postgres
-```
-
-Dann in der `.env` auf das normale Image wechseln (das `-upgrade`-Image ist nur für die Umwandlung da):
-
-```bash
-IMMICH_POSTGRES_IMAGE=ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3
-```
-
-```bash
-docker compose up -d immich-server immich-machine-learning  # nimmt Postgres mit
-docker exec immich-postgres psql -U immich -d immich -c 'select version()'   # PostgreSQL 19
-backup-db                                                   # muss ohne Fehler durchlaufen
-```
-
-Beim ersten Start baut Immich die Suchindizes neu auf (`Reindexing clip_index` und `face_index` im Log). Das kann einige Minuten dauern.
-
-**Zurück auf 14**, solange `14.bak` noch da ist. Was seit der Umstellung an Alben, Personen usw. dazukam, geht dabei verloren:
+**Zurück auf 14** geht, solange `14.bak` noch im Volume liegt. Was seit der Umstellung an Alben, Personen usw. dazukam, geht dabei verloren:
 
 ```bash
 docker compose stop immich-server immich-machine-learning immich-postgres
 docker compose run --rm --no-deps --entrypoint bash immich-postgres -c \
   'cd /var/lib/postgresql/data && test -s 14.bak/PG_VERSION && rm -rf 19 && mv 14.bak/* . && rmdir 14.bak'
-# IMMICH_POSTGRES_IMAGE aus der .env entfernen, dann:
-docker compose up -d immich-server immich-machine-learning
 ```
 
-**Aufräumen**, wenn nach ein paar Tagen alles läuft:
+Danach in `compose/media/immich.yml` wieder `ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23` eintragen und `docker compose up -d immich-server immich-machine-learning` ausführen.
+
+**Aufräumen**, wenn nach ein paar Tagen alles läuft. Danach gibt es den Rückweg nicht mehr:
 
 ```bash
+docker start immich-postgres
 docker exec immich-postgres rm -rf /var/lib/postgresql/data/14.bak
 ```
 
