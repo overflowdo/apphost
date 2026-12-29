@@ -326,7 +326,7 @@ restore_zip_files() {  # <dienst>
 }
 
 restore_bichon() {
-    local src mountpoint owner keep was_running=false image
+    local src mountpoint owner keep was_running=false image layout
     src="${EXPLICIT_FILE:-$COPY_ROOT/bichon}"
     [[ -z "$ZIP_DIR" ]] || src="$ZIP_DIR/Mailarchiv (Bichon)"
     # memdb gibt es in 1.x und 2.x. Fehlt es, ist es der falsche Ordner – und
@@ -340,6 +340,17 @@ restore_bichon() {
     [[ -f "$src/STAND.txt" ]] && sed -n '1,2s/^/    /p' "$src/STAND.txt"
     image="$(docker inspect -f '{{.Config.Image}}' bichon 2>/dev/null || echo unbekannt)"
     note "Installiert: $image"
+    # Version 2 schreibt STORAGE_VERSION=2 in den Datenordner. Fehlt die Datei,
+    # stammt die Kopie aus 1.x: Bichon 2.x zeigt damit nur eine Wartungsseite
+    # (503), bis die Daten umgewandelt sind. Vorher sagen, nicht hinterher suchen.
+    layout="$(cat "$src/STORAGE_VERSION" 2>/dev/null || echo 1)"
+    if [[ "$layout" == 1 && "$image" != *bichon:1.* ]]; then
+        note "ACHTUNG: Kopie aus Bichon 1.x. Nach dem Einspielen umwandeln, siehe"
+        note "Installationsanleitung, Kapitel 14, Abschnitt Bichon: von 1.x auf 2.x."
+    elif [[ "$layout" != 1 && "$image" == *bichon:1.* ]]; then
+        echo "  ! Kopie aus Bichon 2.x, installiert ist 1.x – das kann sie nicht lesen" >&2
+        fail=1; return
+    fi
     confirm "Aktuelles Mailarchiv überschreiben?" || { note "übersprungen."; return; }
 
     if container_running bichon; then
