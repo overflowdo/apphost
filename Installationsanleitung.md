@@ -840,7 +840,7 @@ Die Regeln stehen in `config/prometheus/rules/alerts.yml`, jeweils mit Begründu
 | `OOMKill` | warning | der Kernel hat einen Prozess wegen Speichermangel beendet |
 | `TraefikHighErrorRate` | warning | mehr als 5 % der Antworten eines Routers sind 5xx, bei mindestens 5 Fehlern in 5 min, 5 min lang ([was dann](#wenn-traefikhigherrorrate-meldet)) |
 | `CertificateExpiringSoon` / `…Critical` | warning / critical | Zertifikat läuft in weniger als 21 bzw. 7 Tagen ab |
-| `BackupOverdue` / `BackupCritical` | warning / critical | letztes Backup älter als 21 bzw. 35 Tage |
+| `BackupOverdue` / `BackupCritical` | warning / critical | letztes Backup (Wechselplatte oder vollständiger ZIP-Download) älter als 21 bzw. 35 Tage |
 | `BackupRotationStalled`, `BackupMetricMissing` | warning | eine Wechselplatte ist seit 70 Tagen nicht dran, bzw. es gibt keinen Backup-Zeitstempel |
 
 `OOMKill` nennt den Container nicht (dafür bräuchte cAdvisor zusätzliche Rechte). Welcher es war, zeigt `sudo journalctl -k --since '-1h' | grep -i oom`.
@@ -1166,11 +1166,20 @@ vorher an.
   Zugangsdaten der Mailkonten und ist hier ohne eigenes
   `BICHON_ENCRYPT_PASSWORD` eingerichtet: Wer das ZIP hat, kommt
   wahrscheinlich auch an diese Passwörter.
+- **Prüfsumme:** Nach dem Download erscheint auf der Seite **ZIP prüfen**. Datei
+  auswählen, der Browser vergleicht sie mit der Prüfsumme des Servers, ohne sie
+  hochzuladen. Alternativ die angezeigte SHA-256 von Hand vergleichen: in der
+  PowerShell mit `Get-FileHash <datei>`, unter Linux mit `sha256sum <datei>`. Der
+  Server merkt sich nur das zuletzt heruntergeladene ZIP.
 - **Nicht enthalten** sind Zugangsdaten und Schlüssel des Servers (`.env`,
   `secrets/`, Authelia, Zertifikate) und die Filme aus Jellyfin. Fürs Einspielen der
   Daten braucht es sie nicht, für ein 1:1-Abbild des Servers bleibt das Backup oben.
-- Der Download zählt nicht als Backup: „Letztes Backup“ und die Alarme ändern sich
-  nur durch einen Lauf auf die Wechselplatte.
+- Ein **vollständiger** Download zählt als Backup: „Letztes Backup“ springt binnen
+  10 Minuten auf heute, `BackupOverdue` und `BackupCritical` beginnen neu zu zählen.
+  Vollständig heißt: alle Bereiche gewählt, alles lesbar, bis zum Ende übertragen und
+  Mailarchiv und App-Daten höchstens 48 Stunden alt. Sonst nennt die Seite den Grund.
+  Ob die Datei auf dem PC heil ist, sieht der Server nicht, das ZIP also danach
+  prüfen (nächster Punkt). `BackupRotationStalled` erinnert weiter an jede einzelne Platte.
 
 #### Daten aus dem ZIP wieder einspielen
 

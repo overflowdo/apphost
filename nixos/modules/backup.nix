@@ -95,6 +95,9 @@ in
     # Einziges Verzeichnis, in das der backup-trigger-Container schreiben darf.
     "d /var/lib/apphost-backup/web/hook      0770 ${triggerUid} ${triggerUid} -"
     "d /var/lib/apphost-backup/web/hook/.tmp 0770 ${triggerUid} ${triggerUid} -"
+    # Hier vermerkt backup-download einen vollständigen ZIP-Download
+    # (Container-root = Basis+0).
+    "d /var/lib/apphost-backup/zip           0750 ${toString remapBase} ${toString remapBase} -"
     # Textfile-Collector des node-exporter (compose/monitoring/exporters.yml
     # hängt das Verzeichnis read-only ein).
     "d /var/lib/node-exporter          0755 root root -"

@@ -25,6 +25,7 @@ ist gar nicht erst im Container – es gibt keinen Pfad, über den man es doch
 herunterladen könnte.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -108,12 +109,58 @@ DOWNLOAD_SLOT = threading.Semaphore(1)
 CHUNK = 1 << 20  # 1 MiB
 SIZE_REFRESH = 30 * 60
 
+# Einziger beschreibbarer Ordner. Nach einem VOLLSTÄNDIGEN Download wird hier
+# eine leere Datei angelegt; scripts/media-backup.sh liest nur ihre Zeit und
+# zählt den Download damit als Backup.
+DONE_FILE = "/zip-status/vollstaendig"
+# Mailarchiv und App-Daten entstehen jede Nacht. Ist die Kopie älter, läuft der
+# nächtliche Lauf nicht mehr – dann wäre "heute gesichert" gelogen.
+MAX_STAND_AGE = 48 * 3600
+
+# Ergebnis des letzten Downloads für die Seite, samt Prüfsummen. Liegt als Datei
+# daneben, damit ein Neustart des Containers sie nicht vergisst: geprüft wird
+# das ZIP oft erst Stunden später.
+LAST_FILE = "/zip-status/letzter.json"
+HASH_BLOCK = 16 << 20  # muss zu BLOCK in config/backup-trigger/html/index.html passen
+_last = {}
+
+
+def set_last(**result):
+    _last.clear()
+    _last.update(result, at=int(time.time()))
+    try:
+        with open(LAST_FILE + ".tmp", "w") as f:
+            json.dump(_last, f)
+        os.replace(LAST_FILE + ".tmp", LAST_FILE)
+    except OSError as e:
+        log(f"Ergebnis nicht gespeichert: {e.strerror}")
+
+
+def load_last():
+    try:
+        with open(LAST_FILE) as f:
+            _last.update(json.load(f))
+    except (OSError, ValueError):
+        pass
+
 _sizes = {"computed_at": 0, "areas": {}}
 _sizes_lock = threading.Lock()
 
 
 def log(msg):
     print(f"backup-download: {msg}", file=sys.stderr, flush=True)
+
+
+class Errors(list):
+    """Hinweise für _NICHT_ENTHALTEN.txt. "gone" zählt Dateien, die während des
+    Downloads gelöscht wurden: ein Hinweis, aber kein Loch im Backup."""
+
+    gone = 0
+
+    def add(self, text, exc):
+        self.append(text)
+        if isinstance(exc, FileNotFoundError):
+            self.gone += 1
 
 
 def walk_area(area, errors):
@@ -145,7 +192,7 @@ def walk_area(area, errors):
             try:
                 st = os.lstat(path)
             except OSError as e:
-                errors.append(f"{area['name']}: {path}: {e.strerror}")
+                errors.add(f"{area['name']}: {path}: {e.strerror}", e)
                 continue
             # Symlinks, Sockets, FIFOs: nicht folgen, nicht mitnehmen. Ein
             # Symlink könnte sonst aus dem eingehängten Bereich herauszeigen.
@@ -167,7 +214,7 @@ def compute_sizes():
     result = {}
     for area in AREAS:
         total = files = 0
-        errors = []
+        errors = Errors()
         for path, _arc, st in walk_area(area, errors):
             if path is not None:
                 total += st.st_size
@@ -194,10 +241,42 @@ class _Out:
 
     def __init__(self, raw):
         self.raw = raw
+        self.size = 0
+        # Zwei Prüfsummen über denselben Strom:
+        #   sha256  die übliche über die ganze Datei, für Get-FileHash/sha256sum
+        #   blocks  SHA-256 über die SHA-256-Werte aller 16-MiB-Blöcke, für die
+        #           Prüfung auf der Seite. Der Browser kann SHA-256 nur auf ganze
+        #           Speicherblöcke anwenden, nicht fortlaufend; die übliche Summe
+        #           hieße dort, das ganze ZIP in den Speicher zu laden.
+        self.sha = hashlib.sha256()
+        self.blocks = hashlib.sha256()
+        self.block = hashlib.sha256()
+        self.room = HASH_BLOCK
 
     def write(self, b):
         self.raw.write(b)
+        self.size += len(b)
+        self.sha.update(b)
+        view = memoryview(b)
+        while view:
+            part = view[:self.room]
+            self.block.update(part)
+            self.room -= len(part)
+            view = view[len(part):]
+            if self.room == 0:
+                self._close_block()
         return len(b)
+
+    def _close_block(self):
+        self.blocks.update(self.block.digest())
+        self.block = hashlib.sha256()
+        self.room = HASH_BLOCK
+
+    def result(self):
+        if self.room < HASH_BLOCK:
+            self._close_block()
+        return {"size": self.size, "sha256": self.sha.hexdigest(),
+                "block_sha256": self.blocks.hexdigest()}
 
     def flush(self):
         self.raw.flush()
@@ -207,9 +286,37 @@ class ClientGone(Exception):
     pass
 
 
-def stream_zip(wfile, areas):
+def why_incomplete(areas, errors):
+    """None = zählt als Backup, sonst der Grund für die Seite."""
+    if len(areas) < len(AREAS):
+        return "nicht alle Bereiche gewählt"
+    if len(errors) > errors.gone:
+        return "nicht alles lesbar, siehe _NICHT_ENTHALTEN.txt im ZIP"
+    for area in areas:
+        if "stand_file" in area:
+            stand = area_stand(area)
+            if stand is None or time.time() - stand > MAX_STAND_AGE:
+                return f"Kopie veraltet: {area['name']}"
+    return None
+
+
+def finish(areas, errors, out, name):
+    reason = why_incomplete(areas, errors)
+    if reason is None:
+        try:
+            # Neu anlegen statt nur utime: der Inhalt bleibt leer, die mtime ist
+            # der Zeitpunkt des fertigen Downloads.
+            with open(DONE_FILE, "w"):
+                pass
+        except OSError as e:
+            reason = f"Zeitpunkt nicht speicherbar ({e.strerror})"
+    set_last(counted=reason is None, reason=reason, name=name, **out.result())
+    log("zählt als Backup" if reason is None else f"zählt nicht als Backup: {reason}")
+
+
+def stream_zip(wfile, areas, name):
     out = _Out(wfile)
-    errors = []
+    errors = Errors()
     # strict_timestamps=False: Dateien mit mtime vor 1980 (kaputte Kamera-Uhr,
     # entpackte Altarchive) bekommen 1980-01-01 statt den Download abzubrechen.
     zf = zipfile.ZipFile(out, "w", zipfile.ZIP_STORED, allowZip64=True,
@@ -224,7 +331,7 @@ def stream_zip(wfile, areas):
                 try:
                     src = open(path, "rb")
                 except OSError as e:
-                    errors.append(f"{arc}: nicht lesbar ({e.strerror})")
+                    errors.add(f"{arc}: nicht lesbar ({e.strerror})", e)
                     continue
                 with src:
                     zinfo = zipfile.ZipInfo.from_file(path, arc, strict_timestamps=False)
@@ -256,12 +363,15 @@ def stream_zip(wfile, areas):
                         "Diese Dateien oder Ordner fehlen in diesem ZIP oder sind unvollständig:\n\n"
                         + "\n".join(errors) + "\n")
         zf.close()
+        wfile.flush()
     except (BrokenPipeError, ConnectionResetError, ClientGone):
         # Abgebrochen (Browser zu, Netz weg). zf NICHT schließen – das würde
         # versuchen, das Inhaltsverzeichnis in eine tote Verbindung zu schreiben.
         log(f"Download nach {count} Dateien vom Gerät abgebrochen")
+        set_last(counted=False, reason="Übertragung abgebrochen")
         return
     log(f"Download fertig: {count} Dateien, {len(errors)} Hinweise")
+    finish(areas, errors, out, name)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -291,6 +401,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {
                 "computed_at": at,
                 "busy": DOWNLOAD_SLOT._value == 0,
+                "last": dict(_last) or None,
                 "bereiche": [
                     {"id": a["id"], "name": a["name"], **sizes.get(a["id"], {}),
                      **({"stand": area_stand(a)} if "stand_file" in a else {})}
@@ -327,12 +438,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")
             self.end_headers()
-            stream_zip(self.wfile, areas)
+            stream_zip(self.wfile, areas, name)
         finally:
             DOWNLOAD_SLOT.release()
 
 
 def main():
+    load_last()
     threading.Thread(target=size_loop, daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     srv.daemon_threads = True

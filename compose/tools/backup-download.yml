@@ -35,6 +35,13 @@ services:
       # getauscht werden – ein Mount auf app-kopien/bichon zeigte danach weiter
       # die alte.
       - /mnt/media/app-kopien:/data/app-kopien:ro
+      # Einziger Schreibzugriff: nach einem vollständigen Download liegt hier
+      # eine leere Datei, deren Zeit scripts/media-backup.sh als Backup zählt,
+      # und die Prüfsumme des letzten ZIPs.
+      # Eigener Ordner statt /var/lib/apphost-backup/web, damit dieser Dienst
+      # weder status.json noch den Auslöser anfassen kann. Anlage und Besitzer:
+      # nixos/modules/backup.nix.
+      - /var/lib/apphost-backup/zip:/zip-status
     environment:
       TZ: Europe/Berlin
       PYTHONDONTWRITEBYTECODE: "1"
