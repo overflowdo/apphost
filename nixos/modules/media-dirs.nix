@@ -13,6 +13,7 @@
 # ../lib/userns.nix, zur Laufzeit gilt der Wert aus /etc/subuid):
 #   immich            -> Basis+0     (Container läuft als root)
 #   opencloud         -> Basis+1000  (Container-UID 1000; sonst kein JetStream-Store)
+#   app-kopien        -> Basis+0     (Bichon-Kopie, Container läuft als root)
 #   radicale          -> Basis+2999  (Dienst-UID 2999; Container macht chown -R /data)
 #   jellyfin          -> apphost:users, read-only (apphost befüllt, Container liest)
 { pkgs, ... }:
@@ -60,6 +61,10 @@ in
       own "$MEDIA/opencloud" "$((BASE + 1000))" 0770
       # Radicale-Dienst-UID 2999 -> Basis+2999
       own "$MEDIA/radicale"  "$((BASE + 2999))" 0770
+
+      # Kopie des Bichon-Mailarchivs (scripts/backup-databases.sh). Muss vor dem
+      # Start von backup-download da sein, sonst legt Docker den Ordner an.
+      own "$MEDIA/app-kopien" "$BASE"           0700
 
       # Jellyfin-Mediathek: apphost befüllt sie, Jellyfin liest nur (read-only).
       mkdir -p "$MEDIA/jellyfin"

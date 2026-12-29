@@ -33,6 +33,8 @@ CONF="${PBS_CONF:-$ROOT_DIR/secrets/pbs.env}"
 STATE_DIR="/var/lib/apphost-backup/state"
 WEB_DIR="/var/lib/apphost-backup/web"
 TEXTFILE_DIR="/var/lib/node-exporter/textfile"
+# Leere Datei, die backup-download nach einem vollständigen ZIP-Download anlegt.
+ZIP_MARK="/var/lib/apphost-backup/zip/vollstaendig"
 # Mindestabstand zwischen zwei Läufen, solange die Platte steckt. Ohne das
 # liefe alle 10 Minuten ein Backup, sobald die Platte einen Abend dranhängt.
 MIN_INTERVAL="${MIN_INTERVAL:-86400}"
@@ -53,11 +55,23 @@ log() { echo "media-backup: $*"; }
 #   <ds>.total      Größe des Datastores in Bytes
 st() { cat "$STATE_DIR/$1" 2>/dev/null || echo "${2:-0}"; }
 
+# Zeitpunkt des letzten vollständigen ZIP-Downloads, 0 = noch keiner. Die Datei
+# kommt aus einem Container: deshalb nur ihre Zeit, nie der Inhalt, kein
+# Symlink und keine Zeit in der Zukunft (die ließe jeden Alarm verstummen).
+zip_ts() {
+    local ts
+    if [[ -f "$ZIP_MARK" && ! -L "$ZIP_MARK" ]]; then
+        ts="$(stat -c %Y "$ZIP_MARK" 2>/dev/null || echo 0)"
+        [[ "$ts" -le "$(date +%s)" ]] && { echo "$ts"; return; }
+    fi
+    echo 0
+}
+
 write_metrics() {  # <aktueller-datastore-oder-leer> <online 0|1> <running 0|1>
     local current="${1:-}" online="${2:-0}" running="${3:-0}" tmp ds ts v
     tmp="$(mktemp "$TEXTFILE_DIR/.apphost_backup.XXXXXX")"
     {
-        echo "# HELP apphost_backup_last_success_timestamp_seconds Zeitpunkt des letzten erfolgreichen Medien-Backups je Wechselplatte."
+        echo "# HELP apphost_backup_last_success_timestamp_seconds Zeitpunkt des letzten erfolgreichen Medien-Backups je Wechselplatte, disk=zip: ZIP-Download."
         echo "# TYPE apphost_backup_last_success_timestamp_seconds gauge"
         # Nur Platten, die schon mindestens einmal gesichert wurden. Eine Serie
         # mit dem Wert 0 hieße für Prometheus "letztes Backup 1970" und ließe
@@ -69,6 +83,12 @@ write_metrics() {  # <aktueller-datastore-oder-leer> <online 0|1> <running 0|1>
             [[ "$ts" -gt 0 ]] && \
                 echo "apphost_backup_last_success_timestamp_seconds{disk=\"$ds\"} $ts"
         done
+        # Ein vollständiger ZIP-Download zählt als Backup (BackupOverdue nimmt
+        # den neuesten Wert). BackupRotationStalled lässt disk="zip" aus und
+        # überwacht weiter jede Platte einzeln.
+        ts="$(zip_ts)"
+        [[ "$ts" -gt 0 ]] && \
+            echo "apphost_backup_last_success_timestamp_seconds{disk=\"zip\"} $ts"
 
         echo "# HELP apphost_backup_duration_seconds Laufzeit des letzten Medien-Backups je Wechselplatte."
         echo "# TYPE apphost_backup_duration_seconds gauge"
@@ -119,6 +139,11 @@ write_metrics() {  # <aktueller-datastore-oder-leer> <online 0|1> <running 0|1>
         ts="$(cat "$STATE_DIR/$ds" 2>/dev/null || echo 0)"
         if [[ "$ts" -gt "$newest" ]]; then newest="$ts"; newest_ds="$ds"; fi
     done
+    # Dauer, Füllstand und Plattenname unten gehören weiter zur Platte, nur der
+    # Zeitpunkt kann vom ZIP kommen.
+    local source="disk"
+    ts="$(zip_ts)"
+    if [[ "$ts" -gt "$newest" ]]; then newest="$ts"; source="zip"; fi
     # age_days und last_success_iso sind fertig formatiert, damit weder die
     # Statusseite noch das Homepage-Widget ein Zeitformat raten muss.
     # Bewusst Bash-Arithmetik statt awk: die Unit bekommt in
@@ -142,8 +167,8 @@ write_metrics() {  # <aktueller-datastore-oder-leer> <online 0|1> <running 0|1>
     else dur_text="$(( dur / 3600 )) h $(( (dur % 3600) / 60 )) min"
     fi
     tmp="$(mktemp "$WEB_DIR/.status.XXXXXX")"
-    printf '{"last_success":%s,"last_success_iso":"%s","age_days":%s,"disk":"%s","datastore_online":%s,"running":%s,"duration_seconds":%s,"duration_text":"%s","used_percent":%s,"current":"%s"}\n' \
-        "$newest" "$iso" "$age_days" "$newest_ds" \
+    printf '{"last_success":%s,"last_success_iso":"%s","age_days":%s,"source":"%s","disk":"%s","datastore_online":%s,"running":%s,"duration_seconds":%s,"duration_text":"%s","used_percent":%s,"current":"%s"}\n' \
+        "$newest" "$iso" "$age_days" "$source" "$newest_ds" \
         "$([[ "$online" == 1 ]] && echo true || echo false)" \
         "$([[ "$running" == 1 ]] && echo true || echo false)" \
         "$dur" "$dur_text" "$pct" "${current:-}" > "$tmp"
@@ -235,6 +260,8 @@ fi
 #   *_immich_ml_cache          Modell-Cache, lädt sich neu
 #   *_immich_cache             Immichs /cache (seit v4), lädt sich neu
 #   *_jellyfin_cache           Thumbnails, bauen sich neu
+#   app-kopien/.*              Arbeitsordner von backup-databases.sh; die fertigen
+#                              Kopien (bichon, app-daten) kommen mit
 # Alles andere kommt mit – auch Volumes, an die gerade niemand denkt. Der
 # Fehlerfall dieser Richtung ist "unnötig gesichert", der umgekehrten "still
 # verloren". Nur einer der beiden tut weh.
@@ -274,6 +301,7 @@ if proxmox-backup-client backup \
         --repository "$REPO" \
         --backup-id apphost \
         --exclude '/jellyfin' \
+        --exclude '/app-kopien/.*' \
         --exclude '/apphost_prometheus_data' \
         --exclude '/apphost_loki_data' \
         --exclude '/apphost_immich_ml_cache' \

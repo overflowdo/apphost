@@ -46,6 +46,12 @@ Traefik, Single-Sign-on über Authelia. Auf dem Host liegt das Repo unter
   `/var/lib/docker/<basis>.<basis>/volumes`, nicht unter
   `/var/lib/docker/volumes`; Container-UIDs sind auf hohe Host-UIDs gemappt
   (darum sind manche Secret-Dateien 0644).
+- **Bichon hat keine Datenbank zum Dumpen**, sondern mehrere Speicher, die
+  zueinander passen müssen. `backup-databases.sh` hält den Dienst dafür kurz an
+  und legt die Kopie unter `/mnt/media/app-kopien/bichon` ab. ZIP-Download und
+  Restore benutzen diese Kopie, nie das laufende Volume. Ein neuer Dienst
+  mit eigenen Daten gehört auch in `copy_app_data` dort und in `ZIP_TARGETS` von
+  `restore-databases.sh`.
 - **RAM-Limits zählen gelesene Dateien mit**, auch das Programm selbst. Ein zu
   kleines Limit führt oft nicht zum OOM-Kill, sondern zu ständigem Neu-Einlesen.
   Erkennbar an `container_memory_events_max_total`, nicht am Prozentwert; der

@@ -150,7 +150,7 @@ jobs:
           # aber jeden einzelnen 5xx gemeldet. Die Tests rechnen Beispiele durch.
           docker run --rm -v "$PWD/config/prometheus:/etc/prometheus:ro" \
             --entrypoint promtool prom/prometheus:v3.12.0 \
-            test rules /etc/prometheus/tests/traefik.test.yml
+            test rules /etc/prometheus/tests/traefik.test.yml /etc/prometheus/tests/backup.test.yml
           docker run --rm -v "$PWD/config/prometheus:/etc/prometheus:ro" \
             --entrypoint promtool prom/prometheus:v3.12.0 \
             check config /etc/prometheus/prometheus.yml

@@ -22,17 +22,27 @@
 # Kommen die Dumps von der Wechselplatte statt aus /var/backups/apphost, vorher
 # aus PBS herausholen (siehe proxmox/README.md) und mit --file darauf zeigen.
 #
+# Bichon ist keine einzelne Datei, sondern ein Ordner (/mnt/media/app-kopien/
+# bichon). --file zeigt dort auf einen Ordner, z. B. den entpackten aus dem ZIP
+# von backup.<domain>.
+#
+# Alles aus dem entpackten ZIP von backup.<domain> (ohne Cloud, siehe
+# Installationsanleitung, Kapitel 15):
+#   sudo bash scripts/restore-databases.sh --zip /pfad/entpackt [dienst …]
+#
 # ACHTUNG: Der Restore ÜBERSCHREIBT die laufende Datenbank. Das Skript stoppt
 # den betroffenen Container, legt eine Sicherheitskopie des aktuellen Standes
 # daneben und startet ihn danach wieder.
 set -uo pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/apphost}"
+COPY_ROOT="${MEDIA_DIR:-/mnt/media}/app-kopien"
 AGE_IDENTITY="${BACKUP_AGE_IDENTITY:-}"
 DRY_RUN=false
 ASSUME_YES=false
 LIST_ONLY=false
 EXPLICIT_FILE=""
+ZIP_DIR=""
 
 # "<name>:<container>:<docker-volume>:<pfad-im-volume>" – dieselbe Liste wie in
 # backup-databases.sh, ergänzt um den Container-Namen (den braucht nur der
@@ -50,7 +60,12 @@ PG_NAME="immich-postgres"
 # Restores aus sein, sonst laufen sie mitten in den psql-Lauf hinein.
 PG_DEPENDENTS=(immich-server immich-ml)
 
-KNOWN=(authelia grafana vaultwarden grocy ntfy lyftr immich)
+# Was der ZIP-Download enthält (config/backup-download/server.py). OpenCloud
+# fehlt: dessen Dateien lädt man über die Oberfläche hoch, ein Kopieren an den
+# Metadaten vorbei kennt der Dienst nicht.
+ZIP_TARGETS=(vaultwarden grocy lyftr radicale immich bichon)
+
+KNOWN=(authelia grafana vaultwarden grocy ntfy lyftr immich bichon)
 
 TARGETS=()
 while [[ $# -gt 0 ]]; do
@@ -60,14 +75,25 @@ while [[ $# -gt 0 ]]; do
         --yes|-y)  ASSUME_YES=true; shift ;;
         --all)     TARGETS=("${KNOWN[@]}"); shift ;;
         --file)    EXPLICIT_FILE="${2:?--file braucht einen Pfad}"; shift 2 ;;
-        -h|--help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --zip)     ZIP_DIR="${2:?--zip braucht den entpackten Ordner}"; shift 2 ;;
+        -h|--help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*)        echo "Unbekannte Option: $1" >&2; exit 1 ;;
         *)         TARGETS+=("$1"); shift ;;
     esac
 done
 
 [[ $EUID -eq 0 ]] || { echo "Bitte als root ausführen (Zugriff auf die Docker-Volumes)." >&2; exit 1; }
-[[ -d "$BACKUP_DIR" ]] || { echo "Kein Backup-Verzeichnis: $BACKUP_DIR" >&2; exit 1; }
+if [[ -n "$ZIP_DIR" ]]; then
+    [[ -z "$EXPLICIT_FILE" ]] || { echo "--zip und --file schließen sich aus." >&2; exit 1; }
+    ZIP_APPS="$ZIP_DIR/App-Daten (Immich, Vaultwarden, Grocy, Lyftr)"
+    [[ -d "$ZIP_DIR" ]] || { echo "Ordner nicht gefunden: $ZIP_DIR" >&2; exit 1; }
+    # Die Dump-Suche unten nimmt damit die Dateien aus dem ZIP. Fehlt der Ordner
+    # (Bereich beim Download abgewählt), meldet jeder Dienst "Kein Dump" – der
+    # Rest läuft weiter.
+    BACKUP_DIR="$ZIP_APPS/datenbanken"
+    [[ ${#TARGETS[@]} -gt 0 ]] || TARGETS=("${ZIP_TARGETS[@]}")
+fi
+[[ -n "$ZIP_DIR" || -d "$BACKUP_DIR" ]] || { echo "Kein Backup-Verzeichnis: $BACKUP_DIR" >&2; exit 1; }
 
 if [[ "$LIST_ONLY" == true ]]; then
     echo "Dumps in $BACKUP_DIR (neueste zuerst):"
@@ -75,6 +101,7 @@ if [[ "$LIST_ONLY" == true ]]; then
     # Ungewöhnliches enthält (SC2012).
     find "$BACKUP_DIR" -maxdepth 1 -type f -printf '%T@ %f\n' 2>/dev/null \
         | sort -rn | cut -d' ' -f2- | sed 's/^/  /' | grep . || echo "  (leer)"
+    [[ -f "$COPY_ROOT/bichon/STAND.txt" ]] && sed -n '1s/^/  /p' "$COPY_ROOT/bichon/STAND.txt"
     exit 0
 fi
 
@@ -172,6 +199,9 @@ restore_sqlite() {
         run cp -a "$target" "$keep"
         run chown "$owner" "$staged"
         run chmod "$mode" "$staged"
+    else
+        # Frische Installation, der Dienst hat noch keine Datenbank angelegt.
+        run chown "$(stat -c '%u:%g' "$(dirname "$target")")" "$staged"
     fi
 
     # WAL/SHM gehören zur ersetzten Datei und würden sich sonst beim Öffnen über
@@ -194,9 +224,22 @@ restore_postgres() {
 
     echo "==> immich (Postgres)"
     note "Dump: $dump"
-    container_running "$PG_NAME" || {
-        echo "  ! $PG_NAME läuft nicht – erst starten: docker start $PG_NAME" >&2; fail=1; return; }
     confirm "Immich-Datenbank überschreiben (pg_dumpall --clean)?" || { note "übersprungen."; return; }
+    # Schläft meistens (Sablier). Vorher brach der Restore hier ab.
+    if ! container_running "$PG_NAME"; then
+        note "starte $PG_NAME …"
+        run docker start "$PG_NAME" >/dev/null || { echo "  ! $PG_NAME startet nicht" >&2; fail=1; return; }
+    fi
+    if [[ "$DRY_RUN" != true ]]; then
+        local ready=false
+        for _ in $(seq 1 60); do
+            # -h 127.0.0.1: beim allerersten Start läuft kurz ein Hilfsserver nur
+            # auf dem Socket, der gleich wieder beendet wird.
+            if docker exec "$PG_NAME" sh -c 'pg_isready -q -h 127.0.0.1 -U "$POSTGRES_USER"'; then ready=true; break; fi
+            sleep 2
+        done
+        [[ "$ready" == true ]] || { echo "  ! $PG_NAME wird nicht bereit" >&2; fail=1; return; }
+    fi
 
     for dep in "${PG_DEPENDENTS[@]}"; do
         if container_running "$dep"; then
@@ -222,6 +265,19 @@ restore_postgres() {
            | sed -e '/^DROP ROLE IF EXISTS immich;$/d' -e '/^CREATE ROLE immich;$/d' \
            | docker exec -i "$PG_NAME" sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' >/dev/null; then
         note "eingespielt."
+        # Der Dump bringt auch das ALTE Datenbank-Passwort mit. Auf einem neu
+        # installierten Server steht in der .env ein anderes, und Immich käme
+        # nicht mehr an seine Datenbank. Deshalb das aktuelle wieder setzen.
+        # Per Umgebung im Container, nicht als Argument (ps).
+        if ! docker exec -i "$PG_NAME" sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres' <<'SQL'
+\set pw `printf %s "$POSTGRES_PASSWORD"`
+\set rolle `printf %s "$POSTGRES_USER"`
+ALTER ROLE :"rolle" PASSWORD :'pw';
+SQL
+        then
+            echo "  ! Datenbank-Passwort nicht gesetzt – Immich kann sich evtl. nicht anmelden" >&2
+            fail=1
+        fi
     else
         echo "  ! psql-Restore fehlgeschlagen – Datenbank kann unvollständig sein." >&2
         fail=1
@@ -233,12 +289,95 @@ restore_postgres() {
     done
 }
 
+# Dateien aus dem ZIP zurücklegen. Ohne --delete: was inzwischen dazugekommen
+# ist, bleibt. Besitzer vom Zielordner, denn aus einem ZIP entpackte Dateien
+# gehören dem, der entpackt hat (userns-remap, siehe media-dirs.nix).
+restore_files() {  # <quelle> <ziel> <bezeichnung>
+    local src="$1" dst="$2" label="$3" owner
+    [[ -d "$src" ]] || { note "$label: nicht im ZIP – übersprungen"; return; }
+    # Im Probelauf wurde ein fehlender Ordner oben nur angekündigt.
+    [[ -d "$dst" || "$DRY_RUN" != true ]] || { note "[dry-run] $label: Dateien nach $dst"; return; }
+    [[ -d "$dst" ]] || { echo "  ! $label: Ziel $dst fehlt – Dienst erst einmal starten" >&2; fail=1; return; }
+    confirm "Dateien aus dem ZIP zurücklegen ($label)? Gleichnamige werden überschrieben." || { note "$label: übersprungen."; return; }
+    owner="$(stat -c '%u:%g' "$dst")"
+    if run rsync -rt --chown="$owner" "$src/" "$dst/"; then note "$label: Dateien zurückgelegt"
+    else echo "  ! $label: Kopieren fehlgeschlagen" >&2; fail=1; fi
+}
+
+restore_zip_files() {  # <dienst>
+    local mp sub media="${COPY_ROOT%/app-kopien}"
+    case "$1" in
+        vaultwarden)
+            mp="$(docker volume inspect -f '{{.Mountpoint}}' apphost_vaultwarden_data 2>/dev/null)" || return
+            for sub in attachments sends; do
+                [[ -d "$ZIP_APPS/vaultwarden/$sub" ]] || continue
+                [[ -d "$mp/$sub" ]] || run install -d -o "$(stat -c %u "$mp")" -g "$(stat -c %g "$mp")" "$mp/$sub"
+                restore_files "$ZIP_APPS/vaultwarden/$sub" "$mp/$sub" "vaultwarden/$sub"
+            done ;;
+        grocy)
+            mp="$(docker volume inspect -f '{{.Mountpoint}}' apphost_grocy_config 2>/dev/null)" || return
+            restore_files "$ZIP_APPS/grocy/storage" "$mp/data/storage" "grocy/storage" ;;
+        immich)
+            restore_files "$ZIP_DIR/Fotos (Immich)" "$media/immich" "Fotos" ;;
+        radicale)
+            echo "==> radicale (Kalender und Kontakte)"
+            restore_files "$ZIP_DIR/Kalender und Kontakte (Radicale)" "$media/radicale" "Kalender" ;;
+    esac
+}
+
+restore_bichon() {
+    local src mountpoint owner keep was_running=false image
+    src="${EXPLICIT_FILE:-$COPY_ROOT/bichon}"
+    [[ -z "$ZIP_DIR" ]] || src="$ZIP_DIR/Mailarchiv (Bichon)"
+    # memdb gibt es in 1.x und 2.x. Fehlt es, ist es der falsche Ordner – und
+    # das rsync --delete unten würde das Archiv damit leeren.
+    [[ -d "$src/memdb" ]] || { echo "  ! $src ist keine Bichon-Kopie" >&2; fail=1; return; }
+    mountpoint="$(docker volume inspect -f '{{.Mountpoint}}' apphost_bichon_data 2>/dev/null || true)"
+    [[ -n "$mountpoint" ]] || { echo "  ! Volume apphost_bichon_data nicht gefunden" >&2; fail=1; return; }
+
+    echo "==> bichon (Mailarchiv)"
+    note "Kopie: $src"
+    [[ -f "$src/STAND.txt" ]] && sed -n '1,2s/^/    /p' "$src/STAND.txt"
+    image="$(docker inspect -f '{{.Config.Image}}' bichon 2>/dev/null || echo unbekannt)"
+    note "Installiert: $image"
+    confirm "Aktuelles Mailarchiv überschreiben?" || { note "übersprungen."; return; }
+
+    if container_running bichon; then
+        note "stoppe bichon …"
+        run docker stop -t 120 bichon >/dev/null || { fail=1; return; }
+        was_running=true
+    fi
+    # Besitzer des Volumes übernehmen: aus einem ZIP entpackte Dateien gehören
+    # sonst dem falschen Nutzer (userns-remap).
+    owner="$(stat -c '%u:%g' "$mountpoint")"
+    keep="$COPY_ROOT/bichon.vor-restore-$(date +%Y%m%d-%H%M%S)"
+    note "Sicherheitskopie des aktuellen Standes: $keep"
+    if run mkdir -p "$COPY_ROOT" && run cp -a "$mountpoint" "$keep"; then
+        if run rsync -a --delete --exclude=/STAND.txt "$src/" "$mountpoint/" \
+           && run chown -R "$owner" "$mountpoint"; then
+            note "eingespielt."
+        else
+            echo "  ! Einspielen fehlgeschlagen – alter Stand liegt in $keep" >&2; fail=1
+        fi
+    else
+        echo "  ! Sicherheitskopie fehlgeschlagen – nichts verändert" >&2; fail=1
+    fi
+    if [[ "$was_running" == true ]]; then
+        note "starte bichon …"
+        run docker start bichon >/dev/null || fail=1
+    fi
+}
+
 [[ "$DRY_RUN" == true ]] && { echo "(Probelauf – es wird nichts verändert)"; echo; }
 
 for t in "${TARGETS[@]}"; do
+    # Dateien zuerst: Immich soll nie Einträge ohne die Fotos dazu haben.
+    [[ -n "$ZIP_DIR" ]] && restore_zip_files "$t"
     case "$t" in
+        radicale) [[ -n "$ZIP_DIR" ]] || { echo "  ! radicale gibt es nur mit --zip" >&2; fail=1; } ;;
         immich|immich-postgres)                       restore_postgres ;;
         authelia|grafana|vaultwarden|grocy|ntfy|lyftr)           restore_sqlite "$t" ;;
+        bichon)                                       restore_bichon ;;
         *) echo "  ! Unbekannter Dienst: $t (bekannt: ${KNOWN[*]})" >&2; fail=1 ;;
     esac
     echo

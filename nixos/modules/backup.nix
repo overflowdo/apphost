@@ -22,8 +22,9 @@ let
 in
 {
   # sqlite3 wird vom Backup-Skript für ".backup" gebraucht,
-  # proxmox-backup-client vom Medien-Backup auf die Wechselplatte.
-  environment.systemPackages = [ pkgs.sqlite pkgs.proxmox-backup-client ];
+  # proxmox-backup-client vom Medien-Backup auf die Wechselplatte, rsync von
+  # backup-db/restore-db für das Bichon-Mailarchiv.
+  environment.systemPackages = [ pkgs.sqlite pkgs.proxmox-backup-client pkgs.rsync ];
 
   # Meldet fehlgeschlagene Dienste per Push. Ohne das bliebe ein gescheitertes
   # Backup still in systemd stehen: die Benachrichtigungskette geht über
@@ -49,7 +50,8 @@ in
     description = "Application-consistent database dumps for the AppHost stack";
     after = [ "docker.service" ];
     wants = [ "docker.service" ];
-    path  = [ pkgs.docker pkgs.sqlite pkgs.gzip pkgs.age pkgs.coreutils pkgs.findutils pkgs.gnugrep pkgs.bash ];
+    # rsync und util-linux (mountpoint) für die Kopie des Bichon-Mailarchivs.
+    path  = [ pkgs.docker pkgs.sqlite pkgs.gzip pkgs.age pkgs.coreutils pkgs.findutils pkgs.gnugrep pkgs.bash pkgs.rsync pkgs.util-linux ];
     # Fehlschlag (auch ein Teilfehlschlag -> exit 1) geht als Push raus.
     onFailure = [ "apphost-notify-failure@%n.service" ];
     serviceConfig = {
@@ -93,6 +95,9 @@ in
     # Einziges Verzeichnis, in das der backup-trigger-Container schreiben darf.
     "d /var/lib/apphost-backup/web/hook      0770 ${triggerUid} ${triggerUid} -"
     "d /var/lib/apphost-backup/web/hook/.tmp 0770 ${triggerUid} ${triggerUid} -"
+    # Hier vermerkt backup-download einen vollständigen ZIP-Download
+    # (Container-root = Basis+0).
+    "d /var/lib/apphost-backup/zip           0750 ${toString remapBase} ${toString remapBase} -"
     # Textfile-Collector des node-exporter (compose/monitoring/exporters.yml
     # hängt das Verzeichnis read-only ein).
     "d /var/lib/node-exporter          0755 root root -"

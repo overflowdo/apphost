@@ -182,7 +182,7 @@ Alarmkette (`config/prometheus/rules/alerts.yml`):
 
 | Alarm | ab |
 |---|---|
-| `BackupOverdue` (warning) | 21 Tage ohne Backup |
+| `BackupOverdue` (warning) | 21 Tage ohne Backup (ein vollständiger ZIP-Download von `backup.<domain>` zählt mit) |
 | `BackupCritical` (critical) | 35 Tage |
 | `BackupRotationStalled` (warning) | eine **einzelne** Platte 70 Tage nicht dran |
 | `BackupMetricMissing` (warning) | die Überwachung selbst ist ausgefallen |

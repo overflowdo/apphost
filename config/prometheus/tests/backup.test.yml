@@ -1,0 +1,39 @@
+# Regel-Tests für die Backup-Alarme. Ein vollständiger ZIP-Download zählt als
+# Backup (disk="zip"), darf aber die Erinnerung an eine einzelne Platte weder
+# auslösen noch verdecken.
+#
+#   docker run --rm --entrypoint promtool -v "$PWD/config/prometheus:/p:ro" \
+#     prom/prometheus:v3.12.0 test rules /p/tests/backup.test.yml
+rule_files:
+  - ../rules/alerts.yml
+
+evaluation_interval: 1h
+
+tests:
+  # Beide Zeitstempel stehen auf 0 (1970), die Testzeit läuft ab 0: nach 80 Tagen
+  # sind Platte und ZIP je 80 Tage alt. Gemeldet wird nur die Platte.
+  - interval: 1h
+    input_series:
+      - series: 'apphost_backup_last_success_timestamp_seconds{disk="cold-a"}'
+        values: '0x2000'
+      - series: 'apphost_backup_last_success_timestamp_seconds{disk="zip"}'
+        values: '0x2000'
+    alert_rule_test:
+      - eval_time: 80d
+        alertname: BackupRotationStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, disk: cold-a}
+            exp_annotations:
+              summary: "Wechselplatte cold-a seit 80 Tagen nicht mehr dran"
+              description: "Beim nächsten Mal diese Platte nehmen, nicht die andere."
+  # Platte 30 Tage alt, ZIP von Tag 29 (2505600 s): nicht überfällig.
+  - interval: 1h
+    input_series:
+      - series: 'apphost_backup_last_success_timestamp_seconds{disk="cold-a"}'
+        values: '0x2000'
+      - series: 'apphost_backup_last_success_timestamp_seconds{disk="zip"}'
+        values: '2505600x2000'
+    alert_rule_test:
+      - eval_time: 30d
+        alertname: BackupOverdue
+        exp_alerts: []

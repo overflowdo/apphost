@@ -33,6 +33,9 @@
   .warn { color: #b45309; }
   .err  { color: #b91c1c; }
   .hint { margin-top: 1.25rem; font-size: .8125rem; color: #6b7280; }
+  h2 { margin: 1rem 0 .25rem; font-size: 1rem; }
+  input[type=file] { width: 100%; font: inherit; }
+  code { overflow-wrap: anywhere; }
   .card + .card { margin-top: 1rem; }
   .areas { list-style: none; margin: 0 0 1.25rem; padding: 0; display: grid; gap: .5rem; }
   .areas label { display: flex; gap: .6rem; align-items: baseline; cursor: pointer; }
@@ -87,11 +90,26 @@
     <a class="btn" id="dl" href="download/dateien.zip" aria-disabled="true">ZIP herunterladen</a>
     <div class="msg" id="dlmsg"></div>
 
+    <div id="check" hidden>
+      <h2>ZIP prüfen</h2>
+      <p class="sub">Nach dem Download die Datei auswählen. Sie bleibt auf diesem
+        Gerät, der Browser vergleicht sie nur mit der Prüfsumme des Servers.</p>
+      <input type="file" id="zip" accept=".zip" aria-label="ZIP zum Prüfen auswählen">
+      <div class="msg" id="chkmsg" role="status"></div>
+      <p class="hint">SHA-256 des letzten ZIPs:<br><code id="sha"></code><br>
+        Ohne Browser, in der Windows-PowerShell:
+        <code>Get-FileHash &lt;datei&gt;</code></p>
+    </div>
+
     <p class="hint">
       Das ZIP entsteht beim Herunterladen und ist nicht komprimiert, also etwa
       so groß wie die Summe oben. Vorher prüfen, ob auf dem Gerät genug Platz
       ist. Es geht nur ein Download gleichzeitig. Vorschaubilder und
-      umkodierte Videos fehlen absichtlich, sie entstehen neu. Für diesen
+      umkodierte Videos fehlen absichtlich, sie entstehen neu. Mailarchiv
+      und App-Daten sind der Stand der letzten Nacht. Einspielen mit
+      <code>restore-db --zip</code>. Zugangsdaten und Schlüssel des Servers
+      sind nicht enthalten. Mit allen Bereichen und ohne Fehler übertragen,
+      zählt der Download als Backup. Für diesen
       Download fragt die Anmeldung den zweiten Faktor ab. Was nicht gelesen
       werden konnte, steht im ZIP in <code>_NICHT_ENTHALTEN.txt</code>.
     </p>
@@ -110,7 +128,7 @@ async function refresh() {
     const s = await r.json();
     const days = (Date.now() / 1000 - s.last_success) / 86400;
     age.textContent = s.last_success
-      ? `vor ${days.toFixed(1)} Tagen (${new Date(s.last_success * 1000).toLocaleString('de-DE')})`
+      ? `vor ${days.toFixed(1)} Tagen (${new Date(s.last_success * 1000).toLocaleString('de-DE')}${s.source === 'zip' ? ', ZIP-Download' : ''})`
       : 'noch nie gelaufen';
     document.getElementById('dur').textContent  = s.duration_text || '–';
     document.getElementById('disk').textContent = s.disk || '–';
@@ -225,9 +243,25 @@ async function loadAreas() {
       if (el) el.textContent = typeof a.bytes === 'number'
         ? fmtBytes(a.bytes) + ' · ' + a.files.toLocaleString('de-DE') + ' Dateien'
         : fmtBytes(null);
+      // "stand" gibt es nur bei Bereichen, die aus einer nächtlichen Kopie
+      // kommen (Mailarchiv). null = die erste Kopie steht noch aus.
+      if (el && 'stand' in a) {
+        el.textContent = a.stand
+          ? el.textContent + ' · Stand ' + new Date(a.stand * 1000).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })
+          : 'noch keine Kopie (entsteht nachts)';
+      }
     }
     msg.className = s.busy ? 'msg warn' : 'msg';
     msg.textContent = s.busy ? 'Gerade läuft schon ein Download. Ein zweiter startet erst danach.' : '';
+    lastZip = !s.busy && s.last && s.last.sha256 ? s.last : null;
+    if (!checking) document.getElementById('check').hidden = !lastZip;
+    if (lastZip) document.getElementById('sha').textContent = lastZip.sha256;
+    if (!s.busy && s.last) {
+      msg.className = s.last.counted ? 'msg ok' : 'msg warn';
+      msg.textContent = 'Letzter Download ' + new Date(s.last.at * 1000).toLocaleString('de-DE') + ': '
+        + (s.last.counted ? 'vollständig, zählt als Backup (Anzeige oben folgt binnen 10 Minuten).'
+                          : 'zählt nicht als Backup (' + s.last.reason + ').');
+    }
     updateLink();
   } catch (e) {
     msg.className = 'msg err';
@@ -243,6 +277,53 @@ async function loadAreas() {
     }
   }
 }
+
+// --- ZIP prüfen -------------------------------------------------------------
+// Der Browser gibt einer Seite keinen Zugriff auf einen Download, deshalb muss
+// die Datei einmal ausgewählt werden. Gelesen wird blockweise: crypto.subtle
+// kann nicht fortlaufend rechnen, und das ganze ZIP passt nicht in den Speicher.
+// Also SHA-256 über die SHA-256-Werte der Blöcke, genau wie der Server
+// (_Out in config/backup-download/server.py).
+const BLOCK = 16 * 1024 * 1024;
+let lastZip = null, checking = false;
+
+async function blockSha256(file, onProgress) {
+  const digests = new Uint8Array(Math.ceil(file.size / BLOCK) * 32);
+  for (let pos = 0, i = 0; pos < file.size; pos += BLOCK, i++) {
+    const buf = await file.slice(pos, pos + BLOCK).arrayBuffer();
+    digests.set(new Uint8Array(await crypto.subtle.digest('SHA-256', buf)), i * 32);
+    onProgress(Math.min(1, (pos + BLOCK) / file.size));
+  }
+  const all = new Uint8Array(await crypto.subtle.digest('SHA-256', digests));
+  return [...all].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+document.getElementById('zip').addEventListener('change', async (ev) => {
+  const input = ev.currentTarget, file = input.files[0], want = lastZip;
+  const msg = document.getElementById('chkmsg');
+  if (!file || !want) return;
+  const bad = 'Die Datei ist beschädigt oder unvollständig, oder sie stammt nicht aus dem '
+            + 'letzten Download. Bitte neu herunterladen.';
+  checking = true; input.disabled = true;
+  // Sofort ersetzen: sonst stünde bis zum ersten Block noch das Ergebnis der
+  // vorigen Datei da.
+  msg.className = 'msg'; msg.textContent = 'wird geprüft …';
+  try {
+    let ok = file.size === want.size;
+    if (ok) {
+      ok = await blockSha256(file, p => { msg.textContent = 'wird geprüft … ' + Math.floor(p * 100) + ' %'; })
+           === want.block_sha256;
+    }
+    msg.className = ok ? 'msg ok' : 'msg err';
+    msg.textContent = ok ? 'Prüfsumme stimmt, das ZIP ist vollständig angekommen.' : bad;
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = 'Datei nicht lesbar (' + e.message + ').';
+  } finally {
+    // Zurücksetzen, sonst löst dieselbe Datei beim zweiten Mal kein change aus.
+    checking = false; input.disabled = false; input.value = '';
+  }
+});
 
 refresh();
 loadAreas();

@@ -498,7 +498,8 @@ groups:
   # Die Wechselplatte hängt normalerweise NICHT am Host – es gibt also keinen
   # Dienst, dessen Ausfall auffiele. Das Einzige, was zählt, ist das Alter der
   # letzten Sicherung, und das kommt über den Textfile-Collector des
-  # node-exporter herein (scripts/media-backup.sh schreibt es).
+  # node-exporter herein (scripts/media-backup.sh schreibt es). Ein vollständiger
+  # ZIP-Download von backup.<domain> zählt mit (disk="zip").
   - name: backup
     rules:
       # Rhythmus ist 14 Tage. 21 lässt eine Woche Luft, bevor gemeckert wird.
@@ -508,7 +509,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "Letztes Backup vor {{ printf \"%.0f\" $value }} Tagen – Wechselplatte anstecken"
+          summary: "Letztes Backup vor {{ printf \"%.0f\" $value }} Tagen – Wechselplatte anstecken oder ZIP herunterladen"
       - alert: BackupCritical
         expr: (time() - max(apphost_backup_last_success_timestamp_seconds)) / 86400 > 35
         for: 1h
@@ -517,13 +518,14 @@ groups:
           service: backup
         annotations:
           summary: "Seit {{ printf \"%.0f\" $value }} Tagen kein Backup"
-          description: "Fotos, Dokumente und Cloud-Dateien liegen seitdem nur auf /mnt/media."
+          description: "Weder Wechselplatte noch vollständiger ZIP-Download. Fotos, Dokumente und Cloud-Dateien liegen seitdem nur auf /mnt/media."
       # Der wichtigste der drei. Mit zwei Wechselplatten macht man genau einen
       # Fehler: Man greift immer zur griffbereiten und merkt erst im Ernstfall,
       # dass die zweite ein halbes Jahr alt ist. Bei 14-Tage-Wechsel sieht jede
       # Platte alle 28 Tage einen Lauf; 70 Tage heißt, zwei Runden ausgefallen.
       - alert: BackupRotationStalled
-        expr: (time() - apphost_backup_last_success_timestamp_seconds) / 86400 > 70
+        # disk="zip" ist der ZIP-Download, keine Platte.
+        expr: (time() - apphost_backup_last_success_timestamp_seconds{disk!="zip"}) / 86400 > 70
         for: 1h
         labels:
           severity: warning
