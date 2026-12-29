@@ -1104,6 +1104,32 @@ sudo rm -r /mnt/media/opencloud-vor-9.3
 sudo rm -rf /mnt/media/opencloud/search/bleve /mnt/media/opencloud/thumbnails/files
 ```
 
+### Homepage 1.13 auf 2.10
+
+Das Dashboard hat keine eigenen Daten, und an `config/homepage/` ändert sich nichts. Getestet am 29.12.2026 mit dem Original-Image, dieser Konfiguration und nachgestellten Diensten: Kacheln, Statuspunkte (auch orange für schlafende Dienste), Backup-Werte und die Anzeige von CPU und Speicher sehen aus wie vorher.
+
+Neu in Version 2 sind eine eigene Anmeldung und eine Schnittstelle für KI-Assistenten (MCP). Beide sind ab Werk aus und bleiben es: Die Anmeldung übernimmt weiter Authelia.
+
+**Einspielen** (auf dem Host, nach dem Merge):
+
+```bash
+cd /opt/monorepo && git pull
+docker compose pull homepage
+docker compose up -d homepage
+docker compose ps homepage          # warten auf "healthy"
+```
+
+**Danach testen:** Dashboard öffnen und neu laden. Icons sind da, ein schlafender Dienst hat einen orangen Punkt, und die Kachel „Archivierung“ zeigt Alter, Platte, Dauer und Füllstand.
+
+**Zurück** genügt die alte Compose-Datei:
+
+```bash
+git checkout b18aea4 -- compose/tools/homepage.yml
+docker compose up -d homepage
+```
+
+Vor dem nächsten `git pull` die alte Datei wieder verwerfen: `git restore --staged --worktree compose/tools/homepage.yml`.
+
 ### Immich: Valkey 8 auf 9
 
 Valkey (`immich-redis`) hält für Immich nur Zwischenstände und die Warteschlange der Hintergrundaufgaben, keine Fotos, Alben oder Konten. Immich 4 gibt selbst Version 9 vor. Einspielen erst, wenn Immich nach einem anderen Umbau (z. B. einem Postgres-Wechsel) wieder sauber läuft, sonst ist bei einem Fehler unklar, woran es liegt.
