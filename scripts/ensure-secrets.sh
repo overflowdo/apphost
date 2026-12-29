@@ -65,12 +65,12 @@ ohne die Platte durch. Nachsehen:
 
   systemctl status mnt-media.mount --no-pager -l
   ls -l /dev/disk/by-id/ | grep -i scsi1     # ist die Platte durchgereicht?
-  lsblk -f                                   # Dateisystem (btrfs) sichtbar?
+  lsblk -f                                   # welche Platte ist welche?
 
 Fehlt das Gerät, hängt die Platte nicht (mehr) an scsi1 der VM – auf dem
 Proxmox-Host mit `qm config 100` prüfen (100 = Nummer dieser VM).
-Steht scsi1 dort, die Platte zeigt hier aber kein btrfs oder nur I/O-Fehler,
-war sie am Host kurz weg (USB). Dann die VM am Host ganz aus- und wieder
+Steht scsi1 dort, dmesg zeigt hier aber I/O-Fehler, war die Platte am Host
+kurz weg (USB). Dann die VM am Host ganz aus- und wieder
 einschalten; ein Neustart aus der VM heraus reicht nicht.
 Ausführlich: „Wenn /mnt/media nicht gemountet ist“ in der
 Installationsanleitung, Kapitel 10.
