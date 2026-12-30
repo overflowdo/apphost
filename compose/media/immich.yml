@@ -50,6 +50,11 @@ services:
       IMMICH_CONFIG_NOTIFICATIONS_APPRISE_ENABLED: "true"
       IMMICH_CONFIG_NOTIFICATIONS_APPRISE_URL: http://apprise:8000
       IMMICH_CONFIG_NOTIFICATIONS_APPRISE_CONFIG_ID: immich
+      # Vorschaubilder einzeln statt drei gleichzeitig (Immichs Vorgabe): Jedes
+      # große Foto liegt dabei entpackt im RAM, mehrere zusammen sprengten das
+      # Limit (siehe deploy unten). Nach vielen Uploads dauert es dafür länger.
+      # In der Admin-UI ist das Feld dadurch gesperrt.
+      IMMICH_CONFIG_JOB_THUMBNAIL_GENERATION_CONCURRENCY: "1"
       TZ: Europe/Berlin
       IMMICH_TELEMETRY_INCLUDE: all
       # OIDC-Login gegen Authelia über die lokale CA vertrauen (Node)
@@ -60,7 +65,12 @@ services:
       - /tmp:size=2g,mode=1777
     deploy:
       resources:
-        limits: {cpus: "4.0", memory: 2G}
+        # 4G statt 2G: In der Nacht zum 31.12.2026 beendete der Kernel den Server
+        # um 00:00:49 und 00:01:57 am Limit (anon-rss 2,0 GB), beim zweiten Mal
+        # ausgelöst von libvips, der Bildverarbeitung. Um Mitternacht holt Immich
+        # fehlende Vorschaubilder nach. Gehört zusammen mit
+        # IMMICH_CONFIG_JOB_THUMBNAIL_GENERATION_CONCURRENCY oben.
+        limits: {cpus: "4.0", memory: 4G}
         reservations: {memory: 256M}
     healthcheck:
       # Die Prüfung selbst (immich-healthcheck) bringt das Image mit, aber ohne

@@ -913,6 +913,7 @@ So angepasst am 23.12.2026, die Messwerte stehen als Kommentar am jeweiligen Lim
 | --- | --- | --- |
 | `alloy` | 128 → 512 MB | Programm (ca. 460 MB) und Journal passten nicht hinein |
 | `sablier` | 64 → 192 MB | schon das Programm ist ca. 80 MB groß |
+| `immich-server` | 2 → 4 GB (31.12.2026) | nächtliche Vorschaubilder; hier beendete der Kernel den Server wirklich (`OOMKill`), deshalb läuft zusätzlich nur noch ein Vorschaubild gleichzeitig (`IMMICH_CONFIG_JOB_THUMBNAIL_GENERATION_CONCURRENCY`) |
 | `grafana` | 512 → 768 MB | echter Bedarf, Spitze lag bei 90 % |
 
 ### Timeouts am Reverse Proxy
@@ -1479,7 +1480,7 @@ Die Hardware reicht nicht, um alle Dienste dauerhaft laufen zu lassen. Deshalb *
 
 | Gruppe      | Container                                                     | wach nach letzter Anfrage | Speicherlimit (zusammen) |
 | ----------- | ------------------------------------------------------------- | ------------------------- | ------------------------ |
-| `immich`    | immich-server, immich-ml, immich-postgres, immich-redis, apprise | 30 min                 | ca. 8,5 GB               |
+| `immich`    | immich-server, immich-ml, immich-postgres, immich-redis, apprise | 30 min                 | ca. 10,5 GB              |
 | `jellyfin`  | jellyfin                                                      | 30 min                    | 4 GB                     |
 | `grafana`   | grafana                                                       | 15 min                    | 768 MB                   |
 | `collabora` | collabora (Office-Editor in OpenCloud)                        | 15 min, solange kein Dokument offen ist | 2 GB       |
@@ -1597,7 +1598,7 @@ Sablier muss Container starten und stoppen und hat dafür einen **eigenen** Sock
 - **Traefik zeigt einen Fehler 500 „Sablier is unreachable“:** `docker ps --filter name=sablier` – laufen `sablier` und `sablier-socket-proxy`? Sonst `up`.
 - **Fehler bei allen schlafenden Diensten direkt nach einem Traefik-Neustart:** Traefik lädt das Plugin beim Start von `plugins.traefik.io`. War die Seite nicht erreichbar, steht im Log `docker logs traefik | grep -i plugin` ein Fehler. Netz prüfen, dann `docker restart traefik`.
 - **Warteseite hängt:** `docker logs sablier --tail 50` und `docker logs <dienst>` – meist wird der Container nicht `healthy`. Nach fünf Minuten bricht Sablier den Start ab.
-- **`getaddrinfo ENOTFOUND immich-redis` im Log von immich-server:** Redis und Postgres schlafen schon, der Server noch nicht. Das passiert, wenn immich-server zwischendurch von selbst neu gestartet ist: Sablier vergisst dabei seine Sitzung und gibt nur ihm eine neue von 30 Minuten, die übrigen Container der Gruppe schlafen zur alten Zeit ein. Die Fehler enden, sobald auch der Server einschläft oder jemand Immich aufruft (das weckt die ganze Gruppe). Zu klären ist dann der Neustart davor: `docker logs sablier | grep 'externally started'` nennt die Uhrzeit, `docker logs -t --since … --until … immich-server` den Grund.
+- **`getaddrinfo ENOTFOUND immich-redis` im Log von immich-server:** Redis und Postgres schlafen schon, der Server noch nicht. Das passiert, wenn immich-server zwischendurch von selbst neu gestartet ist: Sablier vergisst dabei seine Sitzung und gibt nur ihm eine neue von 30 Minuten, die übrigen Container der Gruppe schlafen zur alten Zeit ein. Die Fehler enden, sobald auch der Server einschläft oder jemand Immich aufruft (das weckt die ganze Gruppe). Verhindern lässt sich das in Sablier nicht, eine passende Einstellung gibt es in 1.22.2 nicht. Zu klären ist deshalb der Neustart davor, am 31.12.2026 war es das RAM-Limit (`sudo journalctl -k --since today | grep -i oom`): `docker logs sablier | grep 'externally started'` nennt die Uhrzeit, `docker logs -t --since … --until … immich-server` den Grund.
 - **Plugin-Version:** Sablier-Plugin `v1.6.0` (in `config/traefik/traefik.template.yml`) passt zu Traefik 3.8. Bei künftigen Traefik-Sprüngen die Plugin-Version mitprüfen – Renovate erkennt diese Zeile nicht.
 
 ---
