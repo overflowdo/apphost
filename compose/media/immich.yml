@@ -63,7 +63,13 @@ services:
         limits: {cpus: "4.0", memory: 2G}
         reservations: {memory: 256M}
     healthcheck:
-      disable: false
+      # Die Prüfung selbst (immich-healthcheck) bringt das Image mit, aber ohne
+      # Zeiten: Docker prüft dann erst 30 s nach dem Start zum ersten Mal. Weil
+      # Sablier auf "healthy" wartet, bekam die App beim Aufwecken einen 504,
+      # obwohl Immich nach rund 8 s bereit war. start_interval prüft in der
+      # Startphase alle 2 s, danach gilt wieder der Standard von 30 s.
+      start_period: 120s
+      start_interval: 2s
     labels:
       # Schlafmodus (compose/infrastructure/sablier.yml): Sablier stoppt den
       # Dienst nach Inaktivitaet, die Middleware sablier-immich weckt ihn bei
@@ -202,6 +208,9 @@ services:
       interval: 30s
       timeout: 10s
       retries: 5
+      # Beim Aufwecken wartet immich-server auf "healthy", siehe dort.
+      start_period: 120s
+      start_interval: 2s
     shm_size: 128mb
     labels:
       # Schlaeft mit Immich. Geweckt als depends_on von immich-server.
@@ -227,6 +236,10 @@ services:
       interval: 15s
       timeout: 5s
       retries: 3
+      # Ohne start_interval käme die erste Prüfung erst nach 15 s. So lange
+      # stand immich-server beim Aufwecken still, obwohl Valkey sofort bereit war.
+      start_period: 30s
+      start_interval: 2s
     labels:
       # Schlaeft mit Immich. Geweckt als depends_on von immich-server.
       - "sablier.enable=true"

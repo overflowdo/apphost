@@ -1550,7 +1550,7 @@ Erst durch Authelia bzw. das Rate-Limit, dann Sablier: Anfragen, die ohnehin abg
 ### Was sich im Betrieb ändert
 
 - **`up`** legt die schlafenden Dienste nur an (`docker compose create`), startet sie aber nicht. Der Stack fährt damit deutlich schneller und mit viel weniger RAM hoch. `up-all` startet sie mit – Sablier legt sie nach 30 Minuten ohne Anfrage wieder schlafen. Das gilt auch für jeden anderen Start von außen (Neustart des Hosts, `docker start …`).
-- **Erster Aufruf dauert länger:** Jellyfin braucht typischerweise 20–60 s, Immich (fünf Container, Postgres) eher 30–90 s.
+- **Erster Aufruf dauert länger:** Jellyfin braucht typischerweise 20–60 s, Immich (fünf Container, Postgres) meist 15–60 s, nach einem Update länger.
 - **Hintergrundaufgaben laufen nur im Wachzustand:** Immichs nächtliche Jobs (Thumbnails, Gesichter, Smart Search) sowie Jellyfins geplante Bibliotheks-Scans laufen nur, wenn der Dienst gerade wach ist.
 - **Homepage:** Der Statuspunkt der schlafenden Dienste ist **orange**, solange sie schlafen (oder gerade aufwachen), grün, wenn sie wach sind, und rot nur, wenn ein wacher Dienst einen Fehler meldet. Die Abfrage läuft über den kleinen Dienst **`sablier-status`** (nginx, ca. 10 MB, `config/sablier-status/nginx.conf`): Er fragt den Container direkt, nicht über Traefik, und weckt deshalb nichts. Ist der Container nicht erreichbar, antwortet er mit dem Code 555, den `config/homepage/custom.css` orange färbt (Tooltip „HTTP-Status 555“). Ein Container, der beim Start immer wieder abstürzt, sieht dort genauso aus wie ein schlafender; dafür gibt es den Alert `TargetDownWhileAwake`. Ein Klick auf die Kachel weckt den Dienst.
 - **Monitoring:** Für schlafende Container gibt es keinen `ContainerDown`-Alert (er wäre im Schlaf immer an). Stattdessen meldet `TargetDownWhileAwake`, wenn Immich oder Grafana **wach** sind, aber nicht antworten. Beim Aufwachen können kurz 504-Antworten auftauchen; `TraefikHighErrorRate` meldet sie erst, wenn sie fünf Minuten lang anhalten.
@@ -1586,7 +1586,7 @@ Am Dienst die drei Labels `sablier.enable`, `sablier.group` und `traefik.docker.
 5. In `config/sablier-status/nginx.conf` eine `location = /<dienst>` mit dem Healthcheck-Pfad des Containers anlegen und in `config/homepage/services.yaml` den `siteMonitor` der Kachel auf `http://sablier-status:8080/<dienst>` umstellen (sonst ist der Punkt im Schlaf rot).
 6. `up` – das erzeugt die geänderten Container neu.
 
-Ein Dienst braucht einen Docker-Healthcheck, sonst lässt Sablier Anfragen durch, bevor er wirklich bereit ist.
+Ein Dienst braucht einen Docker-Healthcheck, sonst lässt Sablier Anfragen durch, bevor er wirklich bereit ist. Dazu gehören `start_period` und `start_interval: 2s`: Ohne `start_interval` prüft Docker erst nach Ablauf von `interval` (oft 30 s) zum ersten Mal, und so lange wartet auch die Anfrage. Bei Immich führte das zu 504-Antworten beim Aufwecken, weil Valkey und der Server nacheinander darauf warteten.
 
 ### Sicherheit
 
@@ -1597,6 +1597,7 @@ Sablier muss Container starten und stoppen und hat dafür einen **eigenen** Sock
 - **Traefik zeigt einen Fehler 500 „Sablier is unreachable“:** `docker ps --filter name=sablier` – laufen `sablier` und `sablier-socket-proxy`? Sonst `up`.
 - **Fehler bei allen schlafenden Diensten direkt nach einem Traefik-Neustart:** Traefik lädt das Plugin beim Start von `plugins.traefik.io`. War die Seite nicht erreichbar, steht im Log `docker logs traefik | grep -i plugin` ein Fehler. Netz prüfen, dann `docker restart traefik`.
 - **Warteseite hängt:** `docker logs sablier --tail 50` und `docker logs <dienst>` – meist wird der Container nicht `healthy`. Nach fünf Minuten bricht Sablier den Start ab.
+- **`getaddrinfo ENOTFOUND immich-redis` im Log von immich-server:** Redis und Postgres schlafen schon, der Server noch nicht. Das passiert, wenn immich-server zwischendurch von selbst neu gestartet ist: Sablier vergisst dabei seine Sitzung und gibt nur ihm eine neue von 30 Minuten, die übrigen Container der Gruppe schlafen zur alten Zeit ein. Die Fehler enden, sobald auch der Server einschläft oder jemand Immich aufruft (das weckt die ganze Gruppe). Zu klären ist dann der Neustart davor: `docker logs sablier | grep 'externally started'` nennt die Uhrzeit, `docker logs -t --since … --until … immich-server` den Grund.
 - **Plugin-Version:** Sablier-Plugin `v1.6.0` (in `config/traefik/traefik.template.yml`) passt zu Traefik 3.8. Bei künftigen Traefik-Sprüngen die Plugin-Version mitprüfen – Renovate erkennt diese Zeile nicht.
 
 ---
